@@ -4,10 +4,28 @@ import {
   PlusCircle, Trash2, CheckCircle, Eye, EyeOff, UserPlus, 
   Settings, TrendingUp, Sparkles, MessageSquare, Briefcase, 
   Layers, RefreshCw, Star, Ban, Mail, Check, Terminal, ExternalLink, ShieldAlert,
-  DollarSign, Clock, Globe, Cpu, Wand2, Activity, FileText, Download, Edit3, X, Sparkle, Percent
+  DollarSign, Clock, Globe, Cpu, Wand2, Activity, FileText, Download, Edit3, X, Sparkle, Percent,
+  ShieldCheck, CheckCircle2, XCircle, Send, Wallet, Users, Copy, Search, Filter, CreditCard, Shield,
+  UserX, UserCheck, Phone
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
-import { Project, Testimonial, Inquiry, StatItem, Quotation, QuotationItem, PaymentMilestone } from '../types';
+import { 
+  Project, 
+  Testimonial, 
+  Inquiry, 
+  StatItem, 
+  Quotation, 
+  QuotationItem, 
+  PaymentMilestone,
+  SalesDeal,
+  EmployeeProject,
+  EmployeeWithdrawal,
+  ProjectLifecyclePhase,
+  EmployeeProfile,
+  EmployeeRole
+} from '../types';
+import { db } from '../lib/firebase';
+import { collection, getDocs, doc, updateDoc, setDoc, addDoc, deleteDoc, onSnapshot } from 'firebase/firestore';
 import { resolveProjectImage } from '../utils/imageResolver';
 
 interface AdminCommandDashboardProps {
@@ -104,7 +122,562 @@ export default function AdminCommandDashboard({
   const [projectFilter, setProjectFilter] = useState<'all' | 'published' | 'draft' | 'pending'>('all');
 
   // Tab controller
-  const [activePortalTab, setActivePortalTab] = useState<'operations' | 'quotations'>('operations');
+  const [activePortalTab, setActivePortalTab] = useState<'operations' | 'quotations' | 'sales_deals' | 'employees'>('operations');
+
+  // Registered Employees Management States
+  const [adminEmployees, setAdminEmployees] = useState<EmployeeProfile[]>([]);
+  const [isLoadingEmployees, setIsLoadingEmployees] = useState(false);
+  const [employeeSearchTerm, setEmployeeSearchTerm] = useState('');
+  const [employeeRoleFilter, setEmployeeRoleFilter] = useState<string>('all');
+  const [employeeStatusFilter, setEmployeeStatusFilter] = useState<string>('all');
+  const [copiedUpiId, setCopiedUpiId] = useState<string | null>(null);
+
+  // Modals for Registered Employee Management
+  const [showAddEmployeeModal, setShowAddEmployeeModal] = useState(false);
+  const [newEmpData, setNewEmpData] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    employeeCode: '',
+    role: 'sales' as EmployeeRole,
+    upiId: '',
+    bankDetails: '',
+    targetMonthlyRevenue: 500000,
+    commissionPercentage: 10,
+    initialWallet: 0
+  });
+
+  const [showEditEmployeeModal, setShowEditEmployeeModal] = useState(false);
+  const [editingEmployee, setEditingEmployee] = useState<EmployeeProfile | null>(null);
+
+  const [showAdjustWalletModal, setShowAdjustWalletModal] = useState(false);
+  const [walletEmployee, setWalletEmployee] = useState<EmployeeProfile | null>(null);
+  const [walletAdjustAmount, setWalletAdjustAmount] = useState<number | ''>('');
+  const [walletAdjustType, setWalletAdjustType] = useState<'credit' | 'debit'>('credit');
+  const [walletAdjustNote, setWalletAdjustNote] = useState('');
+
+  // Default seed employees if database is empty
+  const defaultSeedEmployees: EmployeeProfile[] = [
+    {
+      id: 'emp-101',
+      uid: 'emp-101',
+      name: 'Aarav Sharma',
+      email: 'aarav.sharma@webdot.agency',
+      phone: '+91 98765 43210',
+      employeeCode: 'WD-EMP-101',
+      role: 'sales',
+      upiId: 'aarav.sharma@okicici',
+      bankDetails: 'HDFC Bank - A/C: 50100982341 - IFSC: HDFC0001234',
+      joiningDate: '2025-01-15',
+      targetMonthlyRevenue: 500000,
+      currentRank: 'Senior Business Associate',
+      commissionPercentage: 10,
+      walletBalance: 45000,
+      thisMonthEarnings: 25000,
+      lifetimeEarnings: 180000,
+      todayCallsCount: 22,
+      interestedClientsCount: 6,
+      status: 'active'
+    },
+    {
+      id: 'emp-102',
+      uid: 'emp-102',
+      name: 'Priya Patel',
+      email: 'priya.patel@webdot.agency',
+      phone: '+91 98123 45678',
+      employeeCode: 'WD-EMP-102',
+      role: 'designer',
+      upiId: 'priya.patel@ybl',
+      bankDetails: 'ICICI Bank - A/C: 001105021234 - IFSC: ICIC0000011',
+      joiningDate: '2025-02-01',
+      targetMonthlyRevenue: 400000,
+      currentRank: 'Lead UI/UX Designer',
+      commissionPercentage: 10,
+      walletBalance: 32000,
+      thisMonthEarnings: 18000,
+      lifetimeEarnings: 125000,
+      todayCallsCount: 12,
+      interestedClientsCount: 3,
+      status: 'active'
+    },
+    {
+      id: 'emp-103',
+      uid: 'emp-103',
+      name: 'Rohan Verma',
+      email: 'rohan.verma@webdot.agency',
+      phone: '+91 97654 32109',
+      employeeCode: 'WD-EMP-103',
+      role: 'developer',
+      upiId: 'rohan.verma@paytm',
+      bankDetails: 'SBI - A/C: 31209845671 - IFSC: SBIN0004512',
+      joiningDate: '2025-03-10',
+      targetMonthlyRevenue: 600000,
+      currentRank: 'Fullstack Systems Architect',
+      commissionPercentage: 10,
+      walletBalance: 68000,
+      thisMonthEarnings: 34000,
+      lifetimeEarnings: 210000,
+      todayCallsCount: 15,
+      interestedClientsCount: 5,
+      status: 'active'
+    },
+    {
+      id: 'emp-104',
+      uid: 'emp-104',
+      name: 'Ananya Deshmukh',
+      email: 'ananya.d@webdot.agency',
+      phone: '+91 99887 76655',
+      employeeCode: 'WD-EMP-104',
+      role: 'sales',
+      upiId: 'ananya.deshmukh@upi',
+      bankDetails: 'Axis Bank - A/C: 918020034567 - IFSC: UTIB0000212',
+      joiningDate: '2025-04-20',
+      targetMonthlyRevenue: 500000,
+      currentRank: 'Senior Growth Specialist',
+      commissionPercentage: 10,
+      walletBalance: 15000,
+      thisMonthEarnings: 15000,
+      lifetimeEarnings: 85000,
+      todayCallsCount: 28,
+      interestedClientsCount: 8,
+      status: 'active'
+    },
+    {
+      id: 'emp-105',
+      uid: 'emp-105',
+      name: 'Rahul Sharma',
+      email: 'rahul.sharma@webdot.agency',
+      phone: '+91 98234 56789',
+      employeeCode: 'WD-EMP-105',
+      role: 'sales',
+      upiId: 'rahul.sharma@okicici',
+      bankDetails: 'HDFC Bank - A/C: 50100982345 - IFSC: HDFC0001234',
+      joiningDate: '2026-07-28',
+      targetMonthlyRevenue: 500000,
+      currentRank: 'Sales & Growth Associate',
+      commissionPercentage: 10,
+      walletBalance: 25000,
+      thisMonthEarnings: 25000,
+      lifetimeEarnings: 150000,
+      todayCallsCount: 25,
+      interestedClientsCount: 7,
+      status: 'active'
+    }
+  ];
+
+  // Helper to merge employees from Firestore, local storage, and seeds without duplicates
+  const mergeEmployeeLists = (primary: EmployeeProfile[], secondary: EmployeeProfile[]) => {
+    const map = new Map<string, EmployeeProfile>();
+    primary.forEach(emp => {
+      const key = (emp.email || emp.employeeCode || emp.id).toLowerCase();
+      map.set(key, emp);
+    });
+    secondary.forEach(emp => {
+      const key = (emp.email || emp.employeeCode || emp.id).toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, emp);
+      }
+    });
+    return Array.from(map.values());
+  };
+
+  // Fetch registered employees from Firestore and setup real-time listener
+  const fetchAdminEmployees = async () => {
+    setIsLoadingEmployees(true);
+    try {
+      // Check local storage backup list first
+      let localReg: EmployeeProfile[] = [];
+      try {
+        const stored = localStorage.getItem('webdot_registered_employees');
+        if (stored) localReg = JSON.parse(stored);
+      } catch (e) {
+        console.warn("Could not read local employee cache:", e);
+      }
+
+      const snap = await getDocs(collection(db, 'employees'));
+      const fetched: EmployeeProfile[] = [];
+      snap.forEach((d) => fetched.push({ id: d.id, ...d.data() } as EmployeeProfile));
+
+      // Merge Firestore documents with local storage registrations
+      let merged = mergeEmployeeLists(fetched, localReg);
+
+      if (merged.length === 0) {
+        // If no employees exist in Firestore or local storage, initialize with default seed employees
+        merged = defaultSeedEmployees;
+        for (const emp of defaultSeedEmployees) {
+          await setDoc(doc(db, 'employees', emp.id), emp).catch(() => {});
+        }
+      }
+
+      setAdminEmployees(merged);
+      localStorage.setItem('webdot_registered_employees', JSON.stringify(merged));
+    } catch (e) {
+      console.warn("Falling back to default employee list:", e);
+      let localReg: EmployeeProfile[] = [];
+      try {
+        const stored = localStorage.getItem('webdot_registered_employees');
+        if (stored) localReg = JSON.parse(stored);
+      } catch {}
+      const fallbackMerged = mergeEmployeeLists(localReg, defaultSeedEmployees);
+      setAdminEmployees(fallbackMerged);
+    } finally {
+      setIsLoadingEmployees(false);
+    }
+  };
+
+  // Sales Deals & Lifecycle Projects Verification States
+  const [adminDeals, setAdminDeals] = useState<SalesDeal[]>([]);
+  const [adminProjects, setAdminProjects] = useState<EmployeeProject[]>([]);
+  const [adminWithdrawals, setAdminWithdrawals] = useState<EmployeeWithdrawal[]>([]);
+  const [isLoadingDeals, setIsLoadingDeals] = useState(false);
+
+  // Fetch Sales Deals and Employee Projects for Admin
+  const fetchAdminDealsData = async () => {
+    setIsLoadingDeals(true);
+    try {
+      // 1. Fetch Sales Deals
+      const dealsSnap = await getDocs(collection(db, 'sales_deals'));
+      const fetchedDeals: SalesDeal[] = [];
+      dealsSnap.forEach((d) => fetchedDeals.push({ id: d.id, ...d.data() } as SalesDeal));
+      fetchedDeals.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      setAdminDeals(fetchedDeals);
+
+      // 2. Fetch Projects
+      const projSnap = await getDocs(collection(db, 'employee_projects'));
+      const fetchedProjs: EmployeeProject[] = [];
+      projSnap.forEach((p) => fetchedProjs.push({ id: p.id, ...p.data() } as EmployeeProject));
+      fetchedProjs.sort((a, b) => new Date(b.lastUpdated).getTime() - new Date(a.lastUpdated).getTime());
+      setAdminProjects(fetchedProjs);
+
+      // 3. Fetch Withdrawals
+      const wSnap = await getDocs(collection(db, 'employee_withdrawals'));
+      const fetchedW: EmployeeWithdrawal[] = [];
+      wSnap.forEach((w) => fetchedW.push({ id: w.id, ...w.data() } as EmployeeWithdrawal));
+      fetchedW.sort((a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime());
+      setAdminWithdrawals(fetchedW);
+    } catch (e) {
+      console.warn("Falling back to local storage deals:", e);
+    } finally {
+      setIsLoadingDeals(false);
+    }
+  };
+
+  React.useEffect(() => {
+    fetchAdminDealsData();
+    fetchAdminEmployees();
+
+    // 1. Subscribe to real-time Firestore employees updates
+    let unsubscribeEmployees = () => {};
+    try {
+      unsubscribeEmployees = onSnapshot(collection(db, 'employees'), (snapshot) => {
+        const fetched: EmployeeProfile[] = [];
+        snapshot.forEach((docSnap) => {
+          fetched.push({ id: docSnap.id, ...docSnap.data() } as EmployeeProfile);
+        });
+        if (fetched.length > 0) {
+          let localReg: EmployeeProfile[] = [];
+          try {
+            const stored = localStorage.getItem('webdot_registered_employees');
+            if (stored) localReg = JSON.parse(stored);
+          } catch {}
+          const merged = mergeEmployeeLists(fetched, localReg);
+          setAdminEmployees(merged);
+          localStorage.setItem('webdot_registered_employees', JSON.stringify(merged));
+        }
+      }, (err) => {
+        console.warn("Real-time employees snapshot listener notice:", err);
+      });
+    } catch (e) {
+      console.warn("Could not attach employees onSnapshot:", e);
+    }
+
+    // 2. Listen to custom window update events & cross-tab storage changes
+    const handleEmployeeUpdateEvent = () => {
+      fetchAdminEmployees();
+    };
+
+    window.addEventListener('employee_updated', handleEmployeeUpdateEvent);
+    window.addEventListener('storage', handleEmployeeUpdateEvent);
+
+    return () => {
+      unsubscribeEmployees();
+      window.removeEventListener('employee_updated', handleEmployeeUpdateEvent);
+      window.removeEventListener('storage', handleEmployeeUpdateEvent);
+    };
+  }, []);
+
+  const handleCopyUpi = (upiId: string) => {
+    if (!upiId) return;
+    navigator.clipboard.writeText(upiId);
+    setCopiedUpiId(upiId);
+    setTimeout(() => setCopiedUpiId(null), 2000);
+  };
+
+  const handleSaveNewEmployee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newEmpData.name.trim() || !newEmpData.email.trim() || !newEmpData.upiId.trim()) {
+      alert('Please enter employee Name, Email, and UPI ID.');
+      return;
+    }
+
+    const newId = `WD-EMP-${Math.floor(100 + Math.random() * 900)}`;
+    const empCode = newEmpData.employeeCode.trim().toUpperCase() || newId;
+
+    const profile: EmployeeProfile = {
+      id: newId,
+      uid: newId,
+      name: newEmpData.name.trim(),
+      email: newEmpData.email.trim(),
+      phone: newEmpData.phone.trim() || '+91 98765 43210',
+      employeeCode: empCode,
+      role: newEmpData.role,
+      upiId: newEmpData.upiId.trim(),
+      bankDetails: newEmpData.bankDetails.trim() || 'HDFC Bank - IFSC: HDFC0001234',
+      joiningDate: new Date().toISOString().split('T')[0],
+      targetMonthlyRevenue: Number(newEmpData.targetMonthlyRevenue) || 500000,
+      currentRank: newEmpData.role === 'sales' ? 'Business Associate' : newEmpData.role === 'designer' ? 'UI/UX Specialist' : 'Software Engineer',
+      commissionPercentage: Number(newEmpData.commissionPercentage) || 10,
+      walletBalance: Number(newEmpData.initialWallet) || 0,
+      thisMonthEarnings: 0,
+      lifetimeEarnings: Number(newEmpData.initialWallet) || 0,
+      todayCallsCount: 15,
+      interestedClientsCount: 3,
+      status: 'active'
+    };
+
+    try {
+      await setDoc(doc(db, 'employees', newId), profile);
+      setAdminEmployees(prev => {
+        const next = [profile, ...prev];
+        localStorage.setItem('webdot_registered_employees', JSON.stringify(next));
+        return next;
+      });
+      window.dispatchEvent(new Event('employee_updated'));
+      setShowAddEmployeeModal(false);
+      setNewEmpData({
+        name: '',
+        email: '',
+        phone: '',
+        employeeCode: '',
+        role: 'sales',
+        upiId: '',
+        bankDetails: '',
+        targetMonthlyRevenue: 500000,
+        commissionPercentage: 10,
+        initialWallet: 0
+      });
+      onAddLog(`EMPLOYEE_REGISTERED: New employee ${profile.name} (${profile.employeeCode}) stored with UPI ID: ${profile.upiId}`);
+    } catch (err: any) {
+      alert('Error registering employee: ' + err.message);
+    }
+  };
+
+  const handleUpdateEmployee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingEmployee) return;
+
+    try {
+      await setDoc(doc(db, 'employees', editingEmployee.id), editingEmployee, { merge: true });
+      setAdminEmployees(prev => {
+        const next = prev.map(emp => emp.id === editingEmployee.id ? editingEmployee : emp);
+        localStorage.setItem('webdot_registered_employees', JSON.stringify(next));
+        return next;
+      });
+      window.dispatchEvent(new Event('employee_updated'));
+      setShowEditEmployeeModal(false);
+      setEditingEmployee(null);
+      onAddLog(`EMPLOYEE_UPDATED: Updated employee profile for ${editingEmployee.name} (${editingEmployee.employeeCode}). UPI ID: ${editingEmployee.upiId}`);
+    } catch (err: any) {
+      alert('Error updating employee profile: ' + err.message);
+    }
+  };
+
+  const handleToggleEmployeeStatus = async (emp: EmployeeProfile) => {
+    const newStatus: 'active' | 'suspended' = emp.status === 'active' ? 'suspended' : 'active';
+    try {
+      await updateDoc(doc(db, 'employees', emp.id), { status: newStatus }).catch(() => {});
+      setAdminEmployees(prev => prev.map(e => e.id === emp.id ? { ...e, status: newStatus } : e));
+      onAddLog(`EMPLOYEE_STATUS_CHANGED: ${emp.name} set to '${newStatus.toUpperCase()}'.`);
+    } catch (err: any) {
+      alert('Error changing employee status: ' + err.message);
+    }
+  };
+
+  const handleAdjustWalletSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!walletEmployee || !walletAdjustAmount || Number(walletAdjustAmount) <= 0) return;
+
+    const amt = Number(walletAdjustAmount);
+    const newBal = walletAdjustType === 'credit' 
+      ? walletEmployee.walletBalance + amt 
+      : Math.max(0, walletEmployee.walletBalance - amt);
+    
+    const newLifetime = walletAdjustType === 'credit'
+      ? walletEmployee.lifetimeEarnings + amt
+      : walletEmployee.lifetimeEarnings;
+
+    try {
+      await updateDoc(doc(db, 'employees', walletEmployee.id), {
+        walletBalance: newBal,
+        lifetimeEarnings: newLifetime
+      }).catch(() => {});
+
+      setAdminEmployees(prev => prev.map(e => e.id === walletEmployee.id ? {
+        ...e,
+        walletBalance: newBal,
+        lifetimeEarnings: newLifetime
+      } : e));
+
+      setShowAdjustWalletModal(false);
+      onAddLog(`EMPLOYEE_WALLET_ADJUSTED: ${walletAdjustType.toUpperCase()} ₹${amt.toLocaleString()} for ${walletEmployee.name}. New Balance: ₹${newBal.toLocaleString()}`);
+      setWalletEmployee(null);
+      setWalletAdjustAmount('');
+      setWalletAdjustNote('');
+    } catch (err: any) {
+      alert('Error adjusting wallet balance: ' + err.message);
+    }
+  };
+
+  const handleDeleteEmployee = async (empId: string, name: string) => {
+    if (!window.confirm(`Are you sure you want to delete employee record for "${name}"? This action cannot be undone.`)) return;
+
+    try {
+      await deleteDoc(doc(db, 'employees', empId)).catch(() => {});
+      setAdminEmployees(prev => prev.filter(e => e.id !== empId));
+      onAddLog(`EMPLOYEE_DELETED: Employee record ${empId} (${name}) removed from database.`);
+    } catch (err: any) {
+      alert('Error deleting employee: ' + err.message);
+    }
+  };
+
+  const filteredEmployees = adminEmployees.filter(emp => {
+    const matchesSearch = 
+      emp.name.toLowerCase().includes(employeeSearchTerm.toLowerCase()) ||
+      emp.employeeCode.toLowerCase().includes(employeeSearchTerm.toLowerCase()) ||
+      emp.email.toLowerCase().includes(employeeSearchTerm.toLowerCase()) ||
+      emp.upiId.toLowerCase().includes(employeeSearchTerm.toLowerCase()) ||
+      (emp.phone && emp.phone.includes(employeeSearchTerm));
+
+    const matchesRole = employeeRoleFilter === 'all' || emp.role === employeeRoleFilter;
+    const matchesStatus = employeeStatusFilter === 'all' || emp.status === employeeStatusFilter;
+
+    return matchesSearch && matchesRole && matchesStatus;
+  });
+
+  const pendingDealsCount = adminDeals.filter(d => d.status === 'Waiting For Admin Approval').length;
+
+  // Handle Admin Approve Deal
+  const handleApproveDeal = async (deal: SalesDeal) => {
+    try {
+      // 1. Update deal status
+      const dealRef = doc(db, 'sales_deals', deal.id);
+      await updateDoc(dealRef, { status: 'Approved', approvedAt: new Date().toISOString() }).catch(() => {});
+
+      // 2. Automatically create project
+      const projId = `PRJ-${Math.floor(1000 + Math.random() * 9000)}`;
+      const commVal = Math.round(deal.finalAmount * 0.1);
+
+      const newProj: EmployeeProject = {
+        id: projId,
+        dealId: deal.id,
+        employeeId: deal.employeeId,
+        employeeName: deal.employeeName,
+        employeeCode: deal.employeeCode,
+        clientName: deal.clientName,
+        companyName: deal.companyName,
+        projectTitle: `${deal.companyName} - ${deal.projectType}`,
+        projectType: deal.projectType,
+        projectValue: deal.finalAmount,
+        advancePaid: deal.advanceReceived,
+        remainingBalance: deal.finalAmount - deal.advanceReceived,
+        phase: 'Waiting',
+        progressPercentage: 10,
+        expectedDeliveryDays: 14,
+        assignedTeam: [
+          { role: 'UI/UX Designer', name: 'Ananya Sharma' },
+          { role: 'Lead Developer', name: 'Vikram Malhotra' }
+        ],
+        finalPaymentStatus: 'Pending',
+        commissionStatus: 'Pending Approval',
+        commissionAmount: commVal,
+        createdAt: new Date().toISOString(),
+        lastUpdated: new Date().toISOString(),
+        activityTimeline: [
+          {
+            timestamp: new Date().toISOString(),
+            title: 'Deal Created & Verified by Admin',
+            note: `Payment UTR ${deal.transactionId} verified. Project ${projId} created automatically.`,
+            author: 'Super Admin'
+          }
+        ]
+      };
+
+      await setDoc(doc(db, 'employee_projects', projId), newProj).catch(() => {});
+
+      setAdminDeals(prev => prev.map(d => d.id === deal.id ? { ...d, status: 'Approved' } : d));
+      setAdminProjects(prev => [newProj, ...prev]);
+
+      onAddLog(`DEAL_APPROVED: Deal ${deal.srNumber} (${deal.companyName}) approved. Project ${projId} launched with ₹${commVal.toLocaleString()} commission!`);
+    } catch (err: any) {
+      alert('Error approving deal: ' + err.message);
+    }
+  };
+
+  // Handle Admin Reject Deal
+  const handleRejectDeal = async (dealId: string) => {
+    const reason = window.prompt('Please enter rejection reason (e.g. UTR Invalid, Incorrect Advance):');
+    if (!reason) return;
+
+    try {
+      await updateDoc(doc(db, 'sales_deals', dealId), { status: 'Rejected', rejectionReason: reason }).catch(() => {});
+      setAdminDeals(prev => prev.map(d => d.id === dealId ? { ...d, status: 'Rejected', rejectionReason: reason } : d));
+      onAddLog(`DEAL_REJECTED: Deal ${dealId} rejected by Admin. Reason: ${reason}`);
+    } catch (e) {}
+  };
+
+  // Handle Admin Change Project Lifecycle Phase
+  const handleUpdateProjectPhase = async (projId: string, newPhase: ProjectLifecyclePhase) => {
+    const phaseProgMap: Record<ProjectLifecyclePhase, number> = {
+      'Waiting': 10,
+      'UI/UX Phase': 35,
+      'Development Phase': 70,
+      'Launch Phase': 90,
+      'Completed': 100
+    };
+
+    const prog = phaseProgMap[newPhase];
+
+    try {
+      await updateDoc(doc(db, 'employee_projects', projId), {
+        phase: newPhase,
+        progressPercentage: prog,
+        lastUpdated: new Date().toISOString()
+      }).catch(() => {});
+
+      setAdminProjects(prev => prev.map(p => {
+        if (p.id === projId) {
+          return {
+            ...p,
+            phase: newPhase,
+            progressPercentage: prog,
+            lastUpdated: new Date().toISOString()
+          };
+        }
+        return p;
+      }));
+
+      onAddLog(`PROJECT_PHASE_CHANGED: Project ${projId} updated to '${newPhase}' (${prog}%).`);
+    } catch (e) {}
+  };
+
+  // Handle Admin Approve Withdrawal Payout
+  const handleApproveWithdrawal = async (wId: string) => {
+    try {
+      await updateDoc(doc(db, 'employee_withdrawals', wId), { status: 'Paid', processedAt: new Date().toISOString() }).catch(() => {});
+      setAdminWithdrawals(prev => prev.map(w => w.id === wId ? { ...w, status: 'Paid' } : w));
+      onAddLog(`WITHDRAWAL_PAID: Payout ${wId} marked as Paid by Admin.`);
+    } catch (e) {}
+  };
 
   // Quotation Portal states
   const [isEditingQuotation, setIsEditingQuotation] = useState(false);
@@ -934,6 +1507,27 @@ export default function AdminCommandDashboard({
             <Activity className="w-4 h-4" />
             Command Operations
           </button>
+
+          <button
+            onClick={() => {
+              setActivePortalTab('sales_deals');
+              fetchAdminDealsData();
+            }}
+            className={`px-5 py-3 rounded-xl font-bold text-xs font-mono transition-all uppercase tracking-wider flex items-center gap-2 ${
+              activePortalTab === 'sales_deals' 
+                ? 'bg-emerald-500/20 text-emerald-400 shadow-lg shadow-emerald-500/10 border border-emerald-500/30 font-extrabold' 
+                : 'bg-white/5 border border-white/5 text-on-surface-variant hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4 text-emerald-400" />
+            Sales Deals & Lifecycle Verification
+            {pendingDealsCount > 0 && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-500 text-black font-extrabold animate-pulse">
+                {pendingDealsCount} NEW
+              </span>
+            )}
+          </button>
+
           <button
             onClick={() => {
               setActivePortalTab('quotations');
@@ -947,6 +1541,24 @@ export default function AdminCommandDashboard({
           >
             <FileText className="w-4 h-4 text-secondary" />
             Quotation Document Portal
+          </button>
+
+          <button
+            onClick={() => {
+              setActivePortalTab('employees');
+              fetchAdminEmployees();
+            }}
+            className={`px-5 py-3 rounded-xl font-bold text-xs font-mono transition-all uppercase tracking-wider flex items-center gap-2 ${
+              activePortalTab === 'employees' 
+                ? 'bg-purple-500/20 text-purple-300 shadow-lg shadow-purple-500/10 border border-purple-500/30 font-extrabold' 
+                : 'bg-white/5 border border-white/5 text-on-surface-variant hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <Users className="w-4 h-4 text-purple-400" />
+            Registered Employees & UPI Directory
+            <span className="px-2 py-0.5 rounded-full text-[10px] bg-purple-500/30 text-purple-300 font-extrabold border border-purple-500/30">
+              {adminEmployees.length} STAFF
+            </span>
           </button>
         </div>
 
@@ -1737,6 +2349,627 @@ export default function AdminCommandDashboard({
         </div>
 
       </>
+    ) : activePortalTab === 'sales_deals' ? (
+      <div className="space-y-10 animate-fadeIn">
+        {/* TOP STATUS HEADER */}
+        <div className="glass-card p-6 rounded-3xl border border-emerald-500/20 bg-emerald-950/20 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-2xs font-mono font-bold uppercase">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              SUPER ADMIN CONTROL CENTER
+            </div>
+            <h2 className="font-display text-2xl font-extrabold text-on-surface">
+              Sales Deals & Project Lifecycle Management
+            </h2>
+            <p className="text-xs text-on-surface-variant max-w-2xl">
+              Verify client advance payments (40%), approve submitted sales deals, manage phase progress (UI/UX &rarr; Dev &rarr; Launch), and clear 10% commission payouts.
+            </p>
+          </div>
+          
+          <button
+            onClick={fetchAdminDealsData}
+            className="px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 text-xs font-mono text-on-surface flex items-center gap-2"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoadingDeals ? 'animate-spin' : ''}`} />
+            Refresh Data
+          </button>
+        </div>
+
+        {/* SECTION 1: PENDING SALES DEALS VERIFICATION */}
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="space-y-1">
+              <h3 className="font-display text-lg font-bold text-on-surface flex items-center gap-2">
+                <Clock className="w-5 h-5 text-amber-400" />
+                Pending Deals Verification Queue ({pendingDealsCount})
+              </h3>
+              <p className="text-xs text-on-surface-variant">Review agent submission details and payment proof before authorizing project creation.</p>
+            </div>
+          </div>
+
+          {adminDeals.filter(d => d.status === 'Waiting For Admin Approval').length === 0 ? (
+            <div className="glass-card p-8 rounded-2xl text-center space-y-2 bg-surface-container-low border border-white/5">
+              <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto" />
+              <p className="text-sm font-semibold text-on-surface">No Pending Deals Requiring Verification</p>
+              <p className="text-xs text-on-surface-variant">All submitted sales deals have been reviewed and processed.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-6">
+              {adminDeals.filter(d => d.status === 'Waiting For Admin Approval').map((deal) => (
+                <motion.div
+                  key={deal.id}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="glass-card p-6 rounded-3xl border border-amber-500/30 bg-amber-950/10 space-y-6"
+                >
+                  <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-white/10 pb-4">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="px-2.5 py-1 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/30 font-mono text-xs font-bold">
+                          {deal.srNumber}
+                        </span>
+                        <h4 className="font-display text-lg font-bold text-on-surface">
+                          {deal.companyName} ({deal.clientName})
+                        </h4>
+                      </div>
+                      <p className="text-xs text-on-surface-variant mt-1 font-mono">
+                        Agent: <span className="text-primary font-bold">{deal.employeeName} ({deal.employeeCode})</span> &bull; Submitted: {new Date(deal.createdAt).toLocaleDateString()}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <button
+                        onClick={() => handleRejectDeal(deal.id)}
+                        className="px-4 py-2 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 text-xs font-bold flex items-center gap-1.5 transition-all"
+                      >
+                        <XCircle className="w-4 h-4" /> Reject Deal
+                      </button>
+
+                      <button
+                        onClick={() => handleApproveDeal(deal)}
+                        className="px-5 py-2.5 rounded-xl bg-emerald-500 text-black font-extrabold text-xs hover:brightness-110 flex items-center gap-1.5 shadow-lg shadow-emerald-500/20 transition-all cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-4 h-4" /> Verify Payment & Launch Project
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* DEAL DETAILS GRID */}
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-4 bg-background/50 p-4 rounded-2xl border border-white/5 text-xs">
+                    <div>
+                      <span className="text-2xs font-mono text-on-surface-variant uppercase block">Contact Details</span>
+                      <p className="font-semibold text-on-surface mt-0.5">{deal.clientPhone}</p>
+                      <p className="text-on-surface-variant font-mono">{deal.clientEmail}</p>
+                      <p className="text-emerald-400 font-mono">WA: {deal.clientWhatsapp}</p>
+                    </div>
+
+                    <div>
+                      <span className="text-2xs font-mono text-on-surface-variant uppercase block">Scope & Category</span>
+                      <p className="font-semibold text-on-surface mt-0.5">{deal.projectType}</p>
+                      <p className="text-on-surface-variant">Vertical: {deal.businessType}</p>
+                    </div>
+
+                    <div>
+                      <span className="text-2xs font-mono text-on-surface-variant uppercase block">Commercial Breakdown</span>
+                      <p className="text-on-surface-variant line-through">₹{(deal.totalValue ?? deal.totalProjectValue ?? 0).toLocaleString()}</p>
+                      <p className="font-bold text-emerald-400">Final: ₹{(deal.finalAmount ?? 0).toLocaleString()} ({deal.discountPercent ?? 0}% Off)</p>
+                      <p className="text-amber-400 font-mono font-bold mt-1">40% Advance Paid: ₹{(deal.advanceReceived ?? 0).toLocaleString()}</p>
+                    </div>
+
+                    <div>
+                      <span className="text-2xs font-mono text-on-surface-variant uppercase block">Payment Verification Proof</span>
+                      <p className="font-semibold text-on-surface mt-0.5">Mode: <span className="uppercase text-primary">{deal.paymentMode}</span></p>
+                      <p className="text-xs font-mono text-emerald-300 font-bold">UTR: {deal.transactionId}</p>
+                      {deal.screenshotProofUrl && (
+                        <a 
+                          href={deal.screenshotProofUrl} 
+                          target="_blank" 
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-2xs text-secondary hover:underline font-mono font-bold mt-1"
+                        >
+                          <ExternalLink className="w-3 h-3" /> View Payment Receipt
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </motion.div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* SECTION 2: ALL APPROVED PROJECTS & LIFECYCLE CONTROLLER */}
+        <div className="space-y-4 pt-6 border-t border-white/10">
+          <div className="space-y-1">
+            <h3 className="font-display text-lg font-bold text-on-surface flex items-center gap-2">
+              <Layers className="w-5 h-5 text-primary" />
+              Project Lifecycle Phase Manager & Commission Release
+            </h3>
+            <p className="text-xs text-on-surface-variant">Track project delivery through UI/UX, Development, Launch, and mark 10% agent commission approvals.</p>
+          </div>
+
+          <div className="glass-card rounded-3xl border border-white/10 overflow-hidden bg-surface-container-low">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-white/10 bg-white/[0.02] text-on-surface-variant font-mono text-2xs uppercase">
+                    <th className="p-4 pl-6">Project ID</th>
+                    <th className="p-4">Client & Company</th>
+                    <th className="p-4">Agent</th>
+                    <th className="p-4">Value / Advance</th>
+                    <th className="p-4">Current Lifecycle Phase</th>
+                    <th className="p-4">10% Agent Commission</th>
+                    <th className="p-4 text-right pr-6">Phase Control Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {adminProjects.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-on-surface-variant">
+                        No active projects recorded. Approve pending deals above to start a project.
+                      </td>
+                    </tr>
+                  ) : (
+                    adminProjects.map((proj) => (
+                      <tr key={proj.id} className="hover:bg-white/[0.02] transition-colors">
+                        <td className="p-4 pl-6 font-mono font-bold text-primary">{proj.id}</td>
+                        <td className="p-4">
+                          <div className="font-bold text-on-surface">{proj.companyName}</div>
+                          <div className="text-[10px] text-on-surface-variant font-mono">{proj.clientName} &bull; {proj.projectType}</div>
+                        </td>
+                        <td className="p-4 font-mono text-on-surface-variant">
+                          {proj.employeeName} ({proj.employeeCode})
+                        </td>
+                        <td className="p-4 font-mono">
+                          <div className="text-on-surface font-bold">₹{(proj.projectValue ?? 0).toLocaleString()}</div>
+                          <div className="text-[10px] text-emerald-400">₹{(proj.advancePaid ?? 0).toLocaleString()} (40% Paid)</div>
+                        </td>
+                        <td className="p-4">
+                          <div className="space-y-1">
+                            <span className="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold uppercase bg-primary/20 text-primary border border-primary/20">
+                              {proj.phase} ({proj.progressPercentage}%)
+                            </span>
+                            <div className="w-24 h-1.5 bg-white/10 rounded-full overflow-hidden mt-1">
+                              <div className="h-full bg-primary" style={{ width: `${proj.progressPercentage}%` }}></div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="p-4 font-mono">
+                          <div className="font-bold text-amber-400">₹{(proj.commissionAmount ?? 0).toLocaleString()}</div>
+                          <span className={`text-[10px] ${proj.commissionStatus === 'Approved' ? 'text-emerald-400 font-bold' : 'text-amber-400'}`}>
+                            {proj.commissionStatus}
+                          </span>
+                        </td>
+                        <td className="p-4 text-right pr-6">
+                          <div className="flex items-center justify-end gap-2">
+                            <select
+                              value={proj.phase}
+                              onChange={(e) => handleUpdateProjectPhase(proj.id, e.target.value as ProjectLifecyclePhase)}
+                              className="bg-[#050811] border border-white/10 rounded-xl px-3 py-1.5 text-xs text-on-surface focus:outline-none focus:border-primary font-mono cursor-pointer"
+                            >
+                              <option value="Waiting">Waiting</option>
+                              <option value="UI/UX Phase">UI/UX Phase (35%)</option>
+                              <option value="Development Phase">Development Phase (70%)</option>
+                              <option value="Launch Phase">Launch Phase (90%)</option>
+                              <option value="Completed">Completed (100%)</option>
+                            </select>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        {/* SECTION 3: EMPLOYEE WITHDRAWAL REQUESTS */}
+        <div className="space-y-4 pt-6 border-t border-white/10">
+          <div className="space-y-1">
+            <h3 className="font-display text-lg font-bold text-on-surface flex items-center gap-2">
+              <Wallet className="w-5 h-5 text-emerald-400" />
+              Agent Commission Withdrawal Requests ({adminWithdrawals.filter(w => w.status === 'Pending').length})
+            </h3>
+            <p className="text-xs text-on-surface-variant">Review and process employee wallet commission payout requests via UPI or Direct Bank Transfer.</p>
+          </div>
+
+          <div className="glass-card rounded-3xl border border-white/10 overflow-hidden bg-surface-container-low">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-white/10 bg-white/[0.02] text-on-surface-variant font-mono text-2xs uppercase">
+                    <th className="p-4 pl-6">Req ID</th>
+                    <th className="p-4">Agent Name</th>
+                    <th className="p-4">Amount</th>
+                    <th className="p-4">Payout Destination (UPI)</th>
+                    <th className="p-4">Status</th>
+                    <th className="p-4 text-right pr-6">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {adminWithdrawals.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-8 text-center text-on-surface-variant">
+                        No withdrawal requests recorded.
+                      </td>
+                    </tr>
+                  ) : (
+                    adminWithdrawals.map((w) => (
+                      <tr key={w.id} className="hover:bg-white/[0.02] transition-colors">
+                        <td className="p-4 pl-6 font-mono font-bold text-on-surface-variant">{w.id}</td>
+                        <td className="p-4 font-bold text-on-surface">{w.employeeName} ({w.employeeCode})</td>
+                        <td className="p-4 font-mono font-extrabold text-emerald-400">₹{(w.amount ?? 0).toLocaleString()}</td>
+                        <td className="p-4 font-mono text-primary font-bold">{w.upiId || w.bankDetails || 'Not specified'}</td>
+                        <td className="p-4">
+                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold uppercase ${
+                            w.status === 'Paid' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/20' : 'bg-amber-500/20 text-amber-300 border border-amber-500/20 animate-pulse'
+                          }`}>
+                            {w.status}
+                          </span>
+                        </td>
+                        <td className="p-4 text-right pr-6">
+                          {w.status === 'Pending' ? (
+                            <button
+                              onClick={() => handleApproveWithdrawal(w.id)}
+                              className="px-4 py-1.5 rounded-xl bg-emerald-500 text-black font-extrabold text-xs hover:brightness-110 transition-all cursor-pointer shadow-md"
+                            >
+                              Approve Payout
+                            </button>
+                          ) : (
+                            <span className="text-2xs font-mono text-on-surface-variant font-semibold">Processed</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    ) : activePortalTab === 'employees' ? (
+      <div className="space-y-8 animate-fadeIn">
+        {/* HEADER BLOCK */}
+        <div className="glass-card p-6 md:p-8 rounded-3xl border border-purple-500/20 bg-purple-950/10 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-300 text-2xs font-mono font-bold uppercase tracking-wider">
+              <Users className="w-3.5 h-3.5" />
+              REGISTERED EMPLOYEES & DIRECTORY MANAGEMENT
+            </div>
+            <h2 className="font-display text-2xl md:text-3xl font-extrabold text-on-surface">
+              Staff Records & UPI Payout Directory
+            </h2>
+            <p className="text-xs text-on-surface-variant max-w-2xl">
+              Store, inspect, and manage all registered agency employees. Track mandatory UPI IDs for direct commission payouts, bank details, monthly targets, and live wallet balances.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              onClick={fetchAdminEmployees}
+              className="flex items-center gap-2 bg-white/5 hover:bg-white/10 border border-white/10 text-on-surface px-4 py-2.5 rounded-xl font-bold text-xs transition-all active:scale-95 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingEmployees ? 'animate-spin' : ''}`} />
+              Refresh Directory
+            </button>
+
+            <button
+              onClick={() => setShowAddEmployeeModal(true)}
+              className="flex items-center gap-2 bg-purple-600 hover:bg-purple-500 text-white px-5 py-2.5 rounded-xl font-bold text-xs transition-all active:scale-95 shadow-lg shadow-purple-600/20 cursor-pointer"
+            >
+              <UserPlus className="w-4 h-4" />
+              Register New Employee
+            </button>
+          </div>
+        </div>
+
+        {/* METRICS SUMMARY ROW */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="glass-card p-5 rounded-2xl border border-white/5 bg-surface-container-low space-y-1">
+            <div className="text-[10px] font-mono text-on-surface-variant uppercase font-bold tracking-wider">Total Registered Employees</div>
+            <div className="font-display text-2xl font-extrabold text-on-surface flex items-baseline justify-between">
+              <span>{adminEmployees.length} Members</span>
+              <Users className="w-5 h-5 text-purple-400 opacity-80" />
+            </div>
+            <div className="text-[11px] text-purple-300 font-mono font-medium">Verified Staff Records</div>
+          </div>
+
+          <div className="glass-card p-5 rounded-2xl border border-white/5 bg-surface-container-low space-y-1">
+            <div className="text-[10px] font-mono text-on-surface-variant uppercase font-bold tracking-wider">Active Status Accounts</div>
+            <div className="font-display text-2xl font-extrabold text-emerald-400 flex items-baseline justify-between">
+              <span>{adminEmployees.filter(e => e.status === 'active').length} Active</span>
+              <UserCheck className="w-5 h-5 text-emerald-400 opacity-80" />
+            </div>
+            <div className="text-[11px] text-emerald-300/80 font-mono font-medium">{adminEmployees.filter(e => e.status === 'suspended').length} Suspended</div>
+          </div>
+
+          <div className="glass-card p-5 rounded-2xl border border-white/5 bg-surface-container-low space-y-1">
+            <div className="text-[10px] font-mono text-on-surface-variant uppercase font-bold tracking-wider">Total Wallet Balances Due</div>
+            <div className="font-display text-2xl font-extrabold text-secondary flex items-baseline justify-between">
+              <span>₹{adminEmployees.reduce((acc, e) => acc + (e.walletBalance || 0), 0).toLocaleString()}</span>
+              <Wallet className="w-5 h-5 text-secondary opacity-80" />
+            </div>
+            <div className="text-[11px] text-secondary/80 font-mono font-medium">Pending Payout Liabilities</div>
+          </div>
+
+          <div className="glass-card p-5 rounded-2xl border border-white/5 bg-surface-container-low space-y-1">
+            <div className="text-[10px] font-mono text-on-surface-variant uppercase font-bold tracking-wider">Total Disbursed Earnings</div>
+            <div className="font-display text-2xl font-extrabold text-primary flex items-baseline justify-between">
+              <span>₹{adminEmployees.reduce((acc, e) => acc + (e.lifetimeEarnings || 0), 0).toLocaleString()}</span>
+              <DollarSign className="w-5 h-5 text-primary opacity-80" />
+            </div>
+            <div className="text-[11px] text-primary/80 font-mono font-medium">Cumulative Staff Commissions</div>
+          </div>
+        </div>
+
+        {/* CONTROLS BAR: SEARCH & FILTERS */}
+        <div className="glass-card p-4 rounded-2xl border border-white/5 bg-surface-container-low flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+          <div className="relative flex-1">
+            <Search className="absolute left-3.5 top-3 w-4 h-4 text-on-surface-variant" />
+            <input
+              type="text"
+              placeholder="Search by Employee Name, WD-Code, Email, Phone, or UPI ID..."
+              value={employeeSearchTerm}
+              onChange={(e) => setEmployeeSearchTerm(e.target.value)}
+              className="w-full bg-white/5 border border-white/10 rounded-xl pl-10 pr-4 py-2 text-xs text-on-surface focus:outline-none focus:border-purple-500 transition-all placeholder-on-surface-variant/50"
+            />
+            {employeeSearchTerm && (
+              <button
+                onClick={() => setEmployeeSearchTerm('')}
+                className="absolute right-3 top-2.5 text-on-surface-variant hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-xl px-3 py-1.5">
+              <Filter className="w-3.5 h-3.5 text-on-surface-variant" />
+              <span className="text-[10px] font-mono text-on-surface-variant uppercase font-bold">Role:</span>
+              <select
+                value={employeeRoleFilter}
+                onChange={(e) => setEmployeeRoleFilter(e.target.value)}
+                className="bg-transparent text-xs text-on-surface font-mono font-semibold focus:outline-none cursor-pointer"
+              >
+                <option value="all" className="bg-[#0b0f19] text-white">All Roles</option>
+                <option value="sales" className="bg-[#0b0f19] text-white">Sales & Business</option>
+                <option value="designer" className="bg-[#0b0f19] text-white">UI/UX Designer</option>
+                <option value="developer" className="bg-[#0b0f19] text-white">Developer</option>
+                <option value="admin" className="bg-[#0b0f19] text-white">Admin</option>
+                <option value="super_admin" className="bg-[#0b0f19] text-white">Super Admin</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-xl px-3 py-1.5">
+              <span className="text-[10px] font-mono text-on-surface-variant uppercase font-bold">Status:</span>
+              <select
+                value={employeeStatusFilter}
+                onChange={(e) => setEmployeeStatusFilter(e.target.value)}
+                className="bg-transparent text-xs text-on-surface font-mono font-semibold focus:outline-none cursor-pointer"
+              >
+                <option value="all" className="bg-[#0b0f19] text-white">All Statuses</option>
+                <option value="active" className="bg-[#0b0f19] text-white">Active Only</option>
+                <option value="suspended" className="bg-[#0b0f19] text-white">Suspended Only</option>
+              </select>
+            </div>
+
+            {(employeeSearchTerm || employeeRoleFilter !== 'all' || employeeStatusFilter !== 'all') && (
+              <button
+                onClick={() => {
+                  setEmployeeSearchTerm('');
+                  setEmployeeRoleFilter('all');
+                  setEmployeeStatusFilter('all');
+                }}
+                className="text-xs text-purple-400 hover:underline font-mono font-semibold px-2 py-1 cursor-pointer"
+              >
+                Reset Filters
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* REGISTERED EMPLOYEES DIRECTORY TABLE */}
+        <div className="glass-card rounded-2xl border border-white/10 overflow-hidden">
+          <div className="p-5 border-b border-white/5 flex justify-between items-center bg-white/[0.01]">
+            <div className="font-display font-semibold text-sm text-on-surface flex items-center gap-2">
+              <Users className="w-4 h-4 text-purple-400" />
+              Registered Employees Directory & UPI Payout Ledger
+            </div>
+            <span className="text-2xs font-mono text-purple-300 bg-purple-500/10 px-3 py-1 rounded-full border border-purple-500/20 font-bold uppercase">
+              Showing {filteredEmployees.length} of {adminEmployees.length} Staff Records
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-white/5 bg-white/[0.01] text-[10px] font-mono text-on-surface-variant font-bold uppercase tracking-wider">
+                  <th className="p-4 pl-6">Employee & Role</th>
+                  <th className="p-4">Contact Info</th>
+                  <th className="p-4">UPI ID & Bank (Payout Details)</th>
+                  <th className="p-4">Wallet Balance</th>
+                  <th className="p-4">Monthly Target & Comm.</th>
+                  <th className="p-4">Status</th>
+                  <th className="p-4 pr-6 text-right">Actions & Management</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5 text-xs">
+                {filteredEmployees.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="p-12 text-center text-on-surface-variant font-mono">
+                      No employee records matched your search or filter criteria.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredEmployees.map((emp) => (
+                    <tr key={emp.id} className="hover:bg-white/[0.02] transition-colors group">
+                      {/* 1. Employee & Role */}
+                      <td className="p-4 pl-6">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center font-mono font-bold text-purple-300 text-sm shrink-0">
+                            {emp.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
+                          </div>
+                          <div>
+                            <div className="font-bold text-on-surface text-sm flex items-center gap-1.5">
+                              {emp.name}
+                              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/5 text-purple-300 border border-white/10 font-semibold">
+                                {emp.employeeCode}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-on-surface-variant font-mono flex items-center gap-2 mt-0.5">
+                              <span className="capitalize px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-300 border border-purple-500/20 font-bold text-[10px]">
+                                {emp.role.replace('_', ' ')}
+                              </span>
+                              <span>Joined {emp.joiningDate || '2025-01-01'}</span>
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* 2. Contact Info */}
+                      <td className="p-4">
+                        <div className="space-y-1 font-mono text-[11px]">
+                          <div className="text-on-surface flex items-center gap-1">
+                            <Mail className="w-3 h-3 text-on-surface-variant" />
+                            <span>{emp.email}</span>
+                          </div>
+                          <div className="text-on-surface-variant flex items-center gap-1">
+                            <Phone className="w-3 h-3 text-on-surface-variant" />
+                            <span>{emp.phone || 'N/A'}</span>
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* 3. UPI ID & Bank Details */}
+                      <td className="p-4">
+                        <div className="space-y-1.5">
+                          {/* Prominent UPI Badge with 1-click Copy */}
+                          <div className="inline-flex items-center gap-2 bg-purple-950/40 border border-purple-500/30 rounded-xl px-3 py-1.5 group/upi hover:border-purple-400 transition-all">
+                            <CreditCard className="w-3.5 h-3.5 text-purple-400" />
+                            <span className="font-mono font-bold text-purple-200 text-xs">
+                              {emp.upiId || 'Not Set'}
+                            </span>
+                            {emp.upiId && (
+                              <button
+                                type="button"
+                                onClick={() => handleCopyUpi(emp.upiId)}
+                                className="ml-1 p-1 hover:bg-purple-500/20 rounded text-purple-300 hover:text-white transition-all cursor-pointer"
+                                title="Copy UPI ID for payment transfer"
+                              >
+                                {copiedUpiId === emp.upiId ? (
+                                  <span className="text-[10px] font-mono font-bold text-emerald-400 flex items-center gap-0.5">
+                                    <Check className="w-3 h-3" /> Copied!
+                                  </span>
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            )}
+                          </div>
+                          {emp.bankDetails && (
+                            <div className="text-[10px] font-mono text-on-surface-variant truncate max-w-[220px]" title={emp.bankDetails}>
+                              {emp.bankDetails}
+                            </div>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* 4. Wallet Balance & Lifetime */}
+                      <td className="p-4">
+                        <div className="space-y-0.5">
+                          <div className="font-mono font-bold text-secondary text-sm">
+                            ₹{(emp.walletBalance || 0).toLocaleString()}
+                          </div>
+                          <div className="text-[10px] font-mono text-on-surface-variant">
+                            Lifetime: ₹{(emp.lifetimeEarnings || 0).toLocaleString()}
+                          </div>
+                          <button
+                            onClick={() => {
+                              setWalletEmployee(emp);
+                              setWalletAdjustAmount('');
+                              setWalletAdjustType('credit');
+                              setShowAdjustWalletModal(true);
+                            }}
+                            className="mt-1 text-[10px] font-mono text-purple-400 hover:text-purple-300 hover:underline flex items-center gap-1 cursor-pointer"
+                          >
+                            <Wallet className="w-3 h-3" /> Adjust Balance
+                          </button>
+                        </div>
+                      </td>
+
+                      {/* 5. Target & Commission */}
+                      <td className="p-4">
+                        <div className="space-y-0.5 font-mono text-xs">
+                          <div className="text-on-surface font-semibold">
+                            Target: ₹{(emp.targetMonthlyRevenue || 500000).toLocaleString()}
+                          </div>
+                          <div className="text-emerald-400 font-bold text-[11px]">
+                            {emp.commissionPercentage || 10}% Commission
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* 6. Status */}
+                      <td className="p-4">
+                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold uppercase ${
+                          emp.status === 'active' 
+                            ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' 
+                            : 'bg-red-500/20 text-red-400 border border-red-500/30'
+                        }`}>
+                          {emp.status}
+                        </span>
+                      </td>
+
+                      {/* 7. Actions */}
+                      <td className="p-4 pr-6 text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          {/* Edit Button */}
+                          <button
+                            onClick={() => {
+                              setEditingEmployee({ ...emp });
+                              setShowEditEmployeeModal(true);
+                            }}
+                            className="p-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-on-surface-variant hover:text-white transition-all cursor-pointer"
+                            title="Edit Employee & UPI Details"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+
+                          {/* Toggle Status Button */}
+                          <button
+                            onClick={() => handleToggleEmployeeStatus(emp)}
+                            className={`p-2 rounded-lg border transition-all cursor-pointer ${
+                              emp.status === 'active'
+                                ? 'bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/20 text-amber-400'
+                                : 'bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/20 text-emerald-400'
+                            }`}
+                            title={emp.status === 'active' ? 'Suspend Employee Account' : 'Reactivate Employee Account'}
+                          >
+                            {emp.status === 'active' ? <UserX className="w-4 h-4" /> : <UserCheck className="w-4 h-4" />}
+                          </button>
+
+                          {/* Delete Button */}
+                          <button
+                            onClick={() => handleDeleteEmployee(emp.id, emp.name)}
+                            className="p-2 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-red-400 hover:text-red-300 transition-all cursor-pointer"
+                            title="Delete Employee Record"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
     ) : (
       <div className="space-y-8 animate-fadeIn">
         {/* Header / Actions Row */}
@@ -1809,7 +3042,7 @@ export default function AdminCommandDashboard({
                             <div className="font-semibold text-on-surface">{q.projectName}</div>
                           </td>
                           <td className="p-4 font-mono text-on-surface-variant">{q.validUntil}</td>
-                          <td className="p-4 font-mono font-bold text-secondary">${q.totalAmount.toLocaleString()}</td>
+                          <td className="p-4 font-mono font-bold text-secondary">${(q.totalAmount ?? 0).toLocaleString()}</td>
                           <td className="p-4">
                             <span className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold uppercase ${
                               q.status === 'accepted' ? 'bg-primary/25 text-primary border border-primary/20' :
@@ -2101,7 +3334,7 @@ export default function AdminCommandDashboard({
                             <span className="text-xs text-on-surface-variant font-mono">%</span>
                           </div>
                           <span className="text-xs font-mono font-bold text-secondary w-20 text-right shrink-0">
-                            ${m.amount.toLocaleString()}
+                            ${(m.amount ?? 0).toLocaleString()}
                           </span>
                           {quoteMilestones.length > 1 && (
                             <button
@@ -2281,7 +3514,7 @@ export default function AdminCommandDashboard({
                   </div>
                   <div className="border-t border-slate-300 pt-2 flex justify-between items-center">
                     <span className="font-bold text-slate-900 text-[10px]">TOTAL BUDGET</span>
-                    <span className="font-mono font-bold text-blue-600 text-[11px]">${totalQuoteAmount.toLocaleString()}</span>
+                    <span className="font-mono font-bold text-blue-600 text-[11px]">${(totalQuoteAmount ?? 0).toLocaleString()}</span>
                   </div>
                 </div>
 
@@ -2295,7 +3528,7 @@ export default function AdminCommandDashboard({
                         <div key={idx} className="bg-slate-50 p-2 rounded border border-slate-100 space-y-0.5">
                           <div className="flex justify-between items-center text-slate-900 font-bold">
                             <span>{milestone.label || `Milestone Phase ${idx + 1}`} ({milestone.percentage}%)</span>
-                            <span className="font-mono text-blue-600 text-[9px]">${calculatedAmt.toLocaleString()}</span>
+                            <span className="font-mono text-blue-600 text-[9px]">${(calculatedAmt ?? 0).toLocaleString()}</span>
                           </div>
                           <p className="text-slate-500 leading-normal text-[7.5px] italic">{milestone.description || 'Milestone clearance conditions details...'}</p>
                         </div>
@@ -2632,6 +3865,453 @@ export default function AdminCommandDashboard({
                   </button>
                 </div>
 
+              </form>
+            </motion.div>
+          </div>
+        )}
+        {/* REGISTER NEW EMPLOYEE MODAL */}
+        {showAddEmployeeModal && (
+          <div className="fixed inset-0 z-[100] bg-background/85 backdrop-blur-md flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="relative w-full max-w-2xl bg-[#0a0e1a] rounded-3xl border border-purple-500/20 shadow-2xl p-8 max-h-[90vh] overflow-y-auto custom-scrollbar"
+            >
+              <button
+                type="button"
+                onClick={() => setShowAddEmployeeModal(false)}
+                className="absolute top-6 right-6 p-2 rounded-full hover:bg-white/10 transition-colors text-on-surface"
+              >
+                <X className="w-5 h-5" />
+              </button>
+
+              <div className="space-y-2 mb-6">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-300 text-[10px] font-mono font-bold uppercase">
+                  <UserPlus className="w-3.5 h-3.5" /> STAFF ONBOARDING
+                </div>
+                <h3 className="text-xl font-bold font-display text-on-surface">
+                  Register Agency Staff & UPI Details
+                </h3>
+                <p className="text-xs text-on-surface-variant">
+                  Add employee profile information, assign role, set targets, and record mandatory UPI ID for automatic commission disbursements.
+                </p>
+              </div>
+
+              <form onSubmit={handleSaveNewEmployee} className="space-y-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Full Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={newEmpData.name}
+                      onChange={(e) => setNewEmpData({...newEmpData, name: e.target.value})}
+                      placeholder="e.g. Vikram Malhotra"
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-on-surface focus:border-purple-500 outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Email Address *</label>
+                    <input
+                      type="email"
+                      required
+                      value={newEmpData.email}
+                      onChange={(e) => setNewEmpData({...newEmpData, email: e.target.value})}
+                      placeholder="e.g. vikram@webdot.agency"
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-on-surface focus:border-purple-500 outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Phone Number</label>
+                    <input
+                      type="text"
+                      value={newEmpData.phone}
+                      onChange={(e) => setNewEmpData({...newEmpData, phone: e.target.value})}
+                      placeholder="+91 98765 43210"
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-on-surface focus:border-purple-500 outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Employee Code</label>
+                    <input
+                      type="text"
+                      value={newEmpData.employeeCode}
+                      onChange={(e) => setNewEmpData({...newEmpData, employeeCode: e.target.value})}
+                      placeholder="WD-EMP-105 (Auto-generated if empty)"
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-on-surface font-mono uppercase focus:border-purple-500 outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1 sm:col-span-2">
+                    <div className="flex justify-between items-center">
+                      <label className="text-[10px] font-mono uppercase text-purple-300 font-bold flex items-center gap-1">
+                        <CreditCard className="w-3 h-3 text-purple-400" /> UPI ID (Mandatory For Payouts) *
+                      </label>
+                      <span className="text-[10px] font-mono text-purple-400 bg-purple-500/10 px-2 py-0.5 rounded border border-purple-500/20 font-bold">
+                        DIRECT TRANSFER READY
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      value={newEmpData.upiId}
+                      onChange={(e) => setNewEmpData({...newEmpData, upiId: e.target.value})}
+                      placeholder="e.g. vikram.malhotra@okicici, 9876543210@paytm"
+                      className="w-full bg-purple-950/20 border border-purple-500/30 rounded-xl px-4 py-2.5 text-xs text-purple-200 font-mono font-bold focus:border-purple-400 outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1 sm:col-span-2">
+                    <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Bank Account Details (Optional Backup)</label>
+                    <input
+                      type="text"
+                      value={newEmpData.bankDetails}
+                      onChange={(e) => setNewEmpData({...newEmpData, bankDetails: e.target.value})}
+                      placeholder="e.g. HDFC Bank - A/C: 50100982341 - IFSC: HDFC0001234"
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-on-surface font-mono focus:border-purple-500 outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Role</label>
+                    <select
+                      value={newEmpData.role}
+                      onChange={(e) => setNewEmpData({...newEmpData, role: e.target.value as EmployeeRole})}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-on-surface focus:border-purple-500 outline-none cursor-pointer"
+                    >
+                      <option value="sales" className="bg-[#0b0f19] text-white">Sales & Business Associate</option>
+                      <option value="designer" className="bg-[#0b0f19] text-white">UI/UX Designer</option>
+                      <option value="developer" className="bg-[#0b0f19] text-white">Lead Developer</option>
+                      <option value="admin" className="bg-[#0b0f19] text-white">Agency Admin</option>
+                      <option value="super_admin" className="bg-[#0b0f19] text-white">Super Admin</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Commission Rate (%)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={newEmpData.commissionPercentage}
+                      onChange={(e) => setNewEmpData({...newEmpData, commissionPercentage: Number(e.target.value)})}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-on-surface font-mono focus:border-purple-500 outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Monthly Revenue Target (₹)</label>
+                    <input
+                      type="number"
+                      value={newEmpData.targetMonthlyRevenue}
+                      onChange={(e) => setNewEmpData({...newEmpData, targetMonthlyRevenue: Number(e.target.value)})}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-on-surface font-mono focus:border-purple-500 outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Initial Wallet Balance (₹)</label>
+                    <input
+                      type="number"
+                      value={newEmpData.initialWallet}
+                      onChange={(e) => setNewEmpData({...newEmpData, initialWallet: Number(e.target.value)})}
+                      placeholder="0"
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-on-surface font-mono focus:border-purple-500 outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 pt-4 border-t border-white/5 mt-6">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddEmployeeModal(false)}
+                    className="flex-1 bg-white/5 border border-white/10 text-on-surface font-bold py-3 rounded-xl text-xs hover:bg-white/10 transition-all cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 bg-purple-600 hover:bg-purple-500 text-white font-bold py-3 rounded-xl text-xs shadow-lg shadow-purple-600/20 transition-all cursor-pointer"
+                  >
+                    Save & Store Employee
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+
+        {/* EDIT REGISTERED EMPLOYEE MODAL */}
+        {showEditEmployeeModal && editingEmployee && (
+          <div className="fixed inset-0 z-[100] bg-background/85 backdrop-blur-md flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="relative w-full max-w-2xl bg-[#0a0e1a] rounded-3xl border border-purple-500/20 shadow-2xl p-8 max-h-[90vh] overflow-y-auto custom-scrollbar"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setShowEditEmployeeModal(false);
+                  setEditingEmployee(null);
+                }}
+                className="absolute top-6 right-6 p-2 rounded-full hover:bg-white/10 transition-colors text-on-surface"
+              >
+                <X className="w-5 h-5" />
+              </button>
+
+              <div className="space-y-2 mb-6">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-300 text-[10px] font-mono font-bold uppercase">
+                  <Edit3 className="w-3.5 h-3.5" /> UPDATE EMPLOYEE RECORD
+                </div>
+                <h3 className="text-xl font-bold font-display text-on-surface">
+                  Edit Details for {editingEmployee.name} ({editingEmployee.employeeCode})
+                </h3>
+              </div>
+
+              <form onSubmit={handleUpdateEmployee} className="space-y-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Full Name</label>
+                    <input
+                      type="text"
+                      required
+                      value={editingEmployee.name}
+                      onChange={(e) => setEditingEmployee({ ...editingEmployee, name: e.target.value })}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-on-surface focus:border-purple-500 outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Email Address</label>
+                    <input
+                      type="email"
+                      required
+                      value={editingEmployee.email}
+                      onChange={(e) => setEditingEmployee({ ...editingEmployee, email: e.target.value })}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-on-surface focus:border-purple-500 outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Phone Number</label>
+                    <input
+                      type="text"
+                      value={editingEmployee.phone || ''}
+                      onChange={(e) => setEditingEmployee({ ...editingEmployee, phone: e.target.value })}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-on-surface focus:border-purple-500 outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Role</label>
+                    <select
+                      value={editingEmployee.role}
+                      onChange={(e) => setEditingEmployee({ ...editingEmployee, role: e.target.value as EmployeeRole })}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-on-surface focus:border-purple-500 outline-none cursor-pointer"
+                    >
+                      <option value="sales" className="bg-[#0b0f19] text-white">Sales & Business Associate</option>
+                      <option value="designer" className="bg-[#0b0f19] text-white">UI/UX Designer</option>
+                      <option value="developer" className="bg-[#0b0f19] text-white">Lead Developer</option>
+                      <option value="admin" className="bg-[#0b0f19] text-white">Agency Admin</option>
+                      <option value="super_admin" className="bg-[#0b0f19] text-white">Super Admin</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1 sm:col-span-2">
+                    <label className="text-[10px] font-mono uppercase text-purple-300 font-bold flex items-center gap-1">
+                      <CreditCard className="w-3.5 h-3.5 text-purple-400" /> UPI ID For Payouts *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editingEmployee.upiId || ''}
+                      onChange={(e) => setEditingEmployee({ ...editingEmployee, upiId: e.target.value })}
+                      className="w-full bg-purple-950/20 border border-purple-500/30 rounded-xl px-4 py-2.5 text-xs text-purple-200 font-mono font-bold focus:border-purple-400 outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1 sm:col-span-2">
+                    <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Bank Details</label>
+                    <input
+                      type="text"
+                      value={editingEmployee.bankDetails || ''}
+                      onChange={(e) => setEditingEmployee({ ...editingEmployee, bankDetails: e.target.value })}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-on-surface font-mono focus:border-purple-500 outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Monthly Target (₹)</label>
+                    <input
+                      type="number"
+                      value={editingEmployee.targetMonthlyRevenue || 0}
+                      onChange={(e) => setEditingEmployee({ ...editingEmployee, targetMonthlyRevenue: Number(e.target.value) })}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-on-surface font-mono focus:border-purple-500 outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Commission Rate (%)</label>
+                    <input
+                      type="number"
+                      value={editingEmployee.commissionPercentage || 0}
+                      onChange={(e) => setEditingEmployee({ ...editingEmployee, commissionPercentage: Number(e.target.value) })}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-on-surface font-mono focus:border-purple-500 outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Account Status</label>
+                    <select
+                      value={editingEmployee.status}
+                      onChange={(e) => setEditingEmployee({ ...editingEmployee, status: e.target.value as 'active' | 'suspended' })}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-on-surface focus:border-purple-500 outline-none cursor-pointer"
+                    >
+                      <option value="active" className="bg-[#0b0f19] text-white">Active</option>
+                      <option value="suspended" className="bg-[#0b0f19] text-white">Suspended</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 pt-4 border-t border-white/5 mt-6">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowEditEmployeeModal(false);
+                      setEditingEmployee(null);
+                    }}
+                    className="flex-1 bg-white/5 border border-white/10 text-on-surface font-bold py-3 rounded-xl text-xs hover:bg-white/10 transition-all cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 bg-purple-600 hover:bg-purple-500 text-white font-bold py-3 rounded-xl text-xs shadow-lg shadow-purple-600/20 transition-all cursor-pointer"
+                  >
+                    Save Changes
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+
+        {/* ADJUST WALLET MODAL */}
+        {showAdjustWalletModal && walletEmployee && (
+          <div className="fixed inset-0 z-[100] bg-background/85 backdrop-blur-md flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="relative w-full max-w-md bg-[#0a0e1a] rounded-3xl border border-purple-500/20 shadow-2xl p-8"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAdjustWalletModal(false);
+                  setWalletEmployee(null);
+                }}
+                className="absolute top-6 right-6 p-2 rounded-full hover:bg-white/10 transition-colors text-on-surface"
+              >
+                <X className="w-5 h-5" />
+              </button>
+
+              <div className="space-y-2 mb-6">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-300 text-[10px] font-mono font-bold uppercase">
+                  <Wallet className="w-3.5 h-3.5" /> WALLET LEDGER ADJUSTMENT
+                </div>
+                <h3 className="text-lg font-bold font-display text-on-surface">
+                  Adjust Balance for {walletEmployee.name}
+                </h3>
+                <div className="p-3 bg-white/5 rounded-xl border border-white/10 space-y-1 font-mono text-xs">
+                  <div className="flex justify-between text-on-surface-variant">
+                    <span>Current Wallet Balance:</span>
+                    <span className="font-bold text-secondary">₹{(walletEmployee.walletBalance || 0).toLocaleString()}</span>
+                  </div>
+                  <div className="flex justify-between text-on-surface-variant">
+                    <span>Target UPI ID:</span>
+                    <span className="font-bold text-purple-300">{walletEmployee.upiId}</span>
+                  </div>
+                </div>
+              </div>
+
+              <form onSubmit={handleAdjustWalletSubmit} className="space-y-4 text-xs">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Adjustment Action</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setWalletAdjustType('credit')}
+                      className={`py-2 rounded-xl font-bold font-mono text-xs border transition-all cursor-pointer ${
+                        walletAdjustType === 'credit'
+                          ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
+                          : 'bg-white/5 text-on-surface-variant border-white/10'
+                      }`}
+                    >
+                      + Credit Bonus / Comm.
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWalletAdjustType('debit')}
+                      className={`py-2 rounded-xl font-bold font-mono text-xs border transition-all cursor-pointer ${
+                        walletAdjustType === 'debit'
+                          ? 'bg-red-500/20 text-red-400 border-red-500/40'
+                          : 'bg-white/5 text-on-surface-variant border-white/10'
+                      }`}
+                    >
+                      - Debit Payout
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Adjustment Amount (₹)</label>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    value={walletAdjustAmount}
+                    onChange={(e) => setWalletAdjustAmount(e.target.value === '' ? '' : Number(e.target.value))}
+                    placeholder="e.g. 5000"
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm font-mono font-bold text-on-surface focus:border-purple-500 outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-mono uppercase text-on-surface-variant font-semibold">Admin Note / Reason</label>
+                  <input
+                    type="text"
+                    value={walletAdjustNote}
+                    onChange={(e) => setWalletAdjustNote(e.target.value)}
+                    placeholder="e.g. Deal closure commission bonus #WD-889"
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-on-surface focus:border-purple-500 outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center gap-3 pt-4 border-t border-white/5 mt-6">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAdjustWalletModal(false);
+                      setWalletEmployee(null);
+                    }}
+                    className="flex-1 bg-white/5 border border-white/10 text-on-surface font-bold py-3 rounded-xl text-xs hover:bg-white/10 transition-all cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 bg-purple-600 hover:bg-purple-500 text-white font-bold py-3 rounded-xl text-xs shadow-lg shadow-purple-600/20 transition-all cursor-pointer"
+                  >
+                    Apply Adjustment
+                  </button>
+                </div>
               </form>
             </motion.div>
           </div>

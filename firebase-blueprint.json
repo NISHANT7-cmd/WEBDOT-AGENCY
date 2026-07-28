@@ -79,6 +79,117 @@
         "notes": "String (optional note details)",
         "status": "String (draft | sent | accepted | expired)"
       }
+    },
+    {
+      "collectionId": "agents",
+      "description": "Registered company agents/employees profiles with contact info and payment UPI IDs.",
+      "fields": {
+        "id": "String (agent UID or agent code)",
+        "name": "String (agent full name)",
+        "email": "String (agent account email)",
+        "phone": "String (agent mobile/whatsapp number)",
+        "agentCode": "String (employee code e.g. WD-101)",
+        "upiId": "String (agent mandatory UPI ID for payments, e.g. agent@upi)",
+        "registeredAt": "String (registration ISO timestamp)",
+        "status": "String (active | pending)"
+      }
+    },
+    {
+      "collectionId": "agent_projects",
+      "description": "Approved client projects registered directly by authorized company agents.",
+      "fields": {
+        "id": "String (unique project registration ID)",
+        "agentId": "String (agent UID)",
+        "agentName": "String (agent full name)",
+        "agentCode": "String (employee code)",
+        "agentUpiId": "String (agent UPI ID)",
+        "clientName": "String (approved client name)",
+        "clientContact": "String (client email or phone)",
+        "projectTitle": "String (title of approved project)",
+        "category": "String (project service domain)",
+        "dealBudget": "Number (total agreed deal amount in USD or INR)",
+        "advancePaid": "Number (advance retainer amount received)",
+        "projectNotes": "String (detailed scope and requirements)",
+        "targetDate": "String (expected completion date)",
+        "submissionDate": "String (date submitted by agent)",
+        "status": "String (approved | pending_review | onboarding)"
+      }
+    },
+    {
+      "collectionId": "sales_deals",
+      "description": "Sales deals created by agency employees requiring admin verification and payment screenshot proof.",
+      "fields": {
+        "id": "String (unique deal ID e.g. DEAL-9012)",
+        "employeeId": "String (employee UID)",
+        "employeeName": "String (employee name)",
+        "employeeCode": "String (employee code e.g. WD-101)",
+        "srNumber": "String (mandatory SR number)",
+        "clientName": "String (client contact name)",
+        "companyName": "String (client company)",
+        "businessType": "String (e.g. Healthcare, Real Estate)",
+        "phone": "String (phone number)",
+        "whatsapp": "String (whatsapp number)",
+        "email": "String (client email)",
+        "address": "String (physical address)",
+        "country": "String (country)",
+        "website": "String (optional website)",
+        "projectType": "String (Business Website | E-Commerce | Healthcare | Hotel | Restaurant | Portfolio | AI Automation | AI Chatbot | Voice Agent | CRM | Custom)",
+        "totalProjectValue": "Number (total agreed value)",
+        "discount": "Number (discount amount)",
+        "finalAmount": "Number (final deal value)",
+        "advanceReceived": "Number (40% advance retainer received)",
+        "paymentMethod": "String (UPI | Bank Transfer | Stripe | Cash)",
+        "transactionId": "String (Txn ID or UTR number)",
+        "paymentScreenshot": "String (URL or Base64 data of payment screenshot proof)",
+        "paymentNotes": "String (payment notes)",
+        "signedAgreement": "String (URL or note on signed agreement)",
+        "requirementPdf": "String (requirement document reference)",
+        "status": "String (Waiting For Admin Approval | Approved | Rejected)",
+        "createdAt": "String (ISO timestamp)"
+      }
+    },
+    {
+      "collectionId": "employee_projects",
+      "description": "Client projects created automatically upon deal approval with real-time lifecycle status.",
+      "fields": {
+        "id": "String (unique project ID e.g. PRJ-7710)",
+        "dealId": "String (referenced deal ID)",
+        "employeeId": "String (employee UID)",
+        "employeeName": "String (employee name)",
+        "clientName": "String (client name)",
+        "companyName": "String (client company)",
+        "projectTitle": "String (project title)",
+        "projectType": "String (project type)",
+        "projectValue": "Number (total project value)",
+        "advancePaid": "Number (advance paid)",
+        "remainingBalance": "Number (remaining amount due)",
+        "phase": "String (Waiting | UI/UX Phase | Development Phase | Launch Phase | Completed)",
+        "progressPercentage": "Number (0 to 100)",
+        "expectedDeliveryDays": "Number (estimated delivery days remaining)",
+        "assignedTeam": "Array of Objects ({ role, name })",
+        "finalPaymentStatus": "String (Pending | Received)",
+        "commissionStatus": "String (Pending | Approved | Paid)",
+        "commissionAmount": "Number (calculated 10% commission)",
+        "createdAt": "String (ISO timestamp)",
+        "lastUpdated": "String (ISO timestamp)"
+      }
+    },
+    {
+      "collectionId": "employee_withdrawals",
+      "description": "Commission withdrawal requests submitted by employees to be processed by Admin.",
+      "fields": {
+        "id": "String (unique withdrawal request ID)",
+        "employeeId": "String (employee UID)",
+        "employeeName": "String (employee name)",
+        "employeeCode": "String (employee code)",
+        "amount": "Number (payout amount requested)",
+        "paymentMethod": "String (UPI | Bank Transfer)",
+        "upiId": "String (UPI ID for transfer)",
+        "bankDetails": "String (optional bank account details)",
+        "status": "String (Pending | Approved | Paid | Rejected)",
+        "requestedAt": "String (ISO timestamp)",
+        "processedAt": "String (ISO timestamp)"
+      }
     }
   ]
 }

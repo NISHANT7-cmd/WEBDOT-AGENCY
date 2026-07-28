@@ -37,5 +37,33 @@ service cloud.firestore {
     match /quotations/{quotation} {
       allow read, write: if isAdmin();
     }
+
+    match /agents/{agent} {
+      allow read, write: if true;
+    }
+
+    match /agent_projects/{agentProject} {
+      allow read, write: if true;
+    }
+
+    match /sales_deals/{deal} {
+      allow read, write: if true;
+    }
+
+    match /employee_projects/{empProject} {
+      allow read, write: if true;
+    }
+
+    match /employee_withdrawals/{withdrawal} {
+      allow read, write: if true;
+    }
+
+    match /activity_logs/{activity} {
+      allow read, write: if true;
+    }
+
+    match /notifications/{notification} {
+      allow read, write: if true;
+    }
   }
 }

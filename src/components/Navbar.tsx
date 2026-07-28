@@ -1,11 +1,11 @@
 import React from 'react';
-import { ArrowUpRight, Terminal, Globe, Mail, Phone, MessageSquare } from 'lucide-react';
+import { ArrowUpRight, Mail, Phone, MessageSquare } from 'lucide-react';
 // @ts-ignore
 import webdotLogo from '../assets/images/web.jpg';
 
 interface NavbarProps {
-  currentView: 'website' | 'command';
-  onNavigate: (view: 'website' | 'command') => void;
+  currentView: 'website' | 'command' | 'agent';
+  onNavigate: (view: 'website' | 'command' | 'agent') => void;
   onBookConsultation: () => void;
   isAdmin?: boolean;
 }
@@ -90,28 +90,6 @@ export default function Navbar({ currentView, onNavigate, onBookConsultation, is
           >
             Contact
           </a>
-          {isAdmin && (
-            <button
-              onClick={() => onNavigate(currentView === 'website' ? 'command' : 'website')}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${
-                currentView === 'command'
-                  ? 'bg-primary/10 text-primary border-primary/20'
-                  : 'bg-white/5 text-on-surface-variant border-white/10 hover:border-white/20'
-              } transition-all`}
-            >
-              {currentView === 'command' ? (
-                <>
-                  <Globe className="w-3.5 h-3.5" />
-                  <span>Agency Site</span>
-                </>
-              ) : (
-                <>
-                  <Terminal className="w-3.5 h-3.5" />
-                  <span>Command Portal</span>
-                </>
-              )}
-            </button>
-          )}
         </div>
         
         <div className="flex items-center gap-2 md:gap-3">

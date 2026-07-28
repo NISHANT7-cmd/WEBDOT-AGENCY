@@ -15,6 +15,7 @@ interface LandingPageProps {
   onSubmitProject: (project: Omit<Project, 'id' | 'status' | 'lastUpdated'>) => void;
   categories?: string[];
   onAddCategory?: (category: string) => Promise<void>;
+  onNavigateAgentPortal?: () => void;
 }
 
 export default function LandingPage({
@@ -25,7 +26,8 @@ export default function LandingPage({
   onSubmitTestimonial,
   onSubmitProject,
   categories = [],
-  onAddCategory
+  onAddCategory,
+  onNavigateAgentPortal
 }: LandingPageProps) {
   const [selectedTag, setSelectedTag] = useState<string>('All');
   const [activeTab, setActiveTab] = useState<'review' | 'project'>('review');
@@ -954,8 +956,8 @@ export default function LandingPage({
 
           {/* Sub-Footer: Copyright and Back to Top */}
           <div className="flex flex-col sm:flex-row justify-between items-center gap-6 text-xs text-on-surface-variant">
-            <div className="font-mono text-[10px] sm:text-xs">
-              © 2026 WEBDot Inc. All rights reserved. Precision Engineering for Visionaries.
+            <div className="font-mono text-[10px] sm:text-xs flex flex-wrap items-center gap-3">
+              <span>© 2026 WEBDot Inc. All rights reserved. Precision Engineering for Visionaries.</span>
             </div>
 
             <button 

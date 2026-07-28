@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import Navbar from './components/Navbar';
 import LandingPage from './components/LandingPage';
 import AdminCommandDashboard from './components/AdminCommandDashboard';
+import EmployeePortal from './components/EmployeePortal';
 import CaseStudyModal from './components/CaseStudyModal';
 import { Project, Testimonial, Inquiry, StatItem, Quotation } from './types';
 import { 
@@ -34,7 +35,7 @@ const getLocalStorage = <T,>(key: string, fallback: T): T => {
 };
 
 export default function App() {
-  const [currentView, setCurrentView] = useState<'website' | 'command'>('website');
+  const [currentView, setCurrentView] = useState<'website' | 'command' | 'agent'>('website');
   
   // Admin Mode States
   const [isAdmin, setIsAdmin] = useState<boolean>(() => {
@@ -75,30 +76,47 @@ export default function App() {
     setSystemLogs(prev => [...prev, `[${time}] ${message}`]);
   };
 
-  // Secret URL / Hash detector for Admin entry
+  // Direct URL / Route detector for Employee and Admin Portal entry
   React.useEffect(() => {
-    const checkAdminAccess = () => {
-      // Guard against running multiple times or during an active authenticated session
-      if (sessionStorage.getItem('webdot_authenticated') === 'true') {
+    const checkDirectUrlAccess = () => {
+      const path = window.location.pathname.toLowerCase();
+      const search = window.location.search.toLowerCase();
+      const hash = window.location.hash.toLowerCase();
+      const searchParams = new URLSearchParams(window.location.search);
+
+      const hasAgentRoute =
+        path.includes('/employee') ||
+        path.includes('/agent') ||
+        path.includes('/portal') ||
+        searchParams.has('agent') ||
+        searchParams.has('employee') ||
+        searchParams.get('portal') === 'agent' ||
+        searchParams.get('portal') === 'employee' ||
+        hash.includes('employee') ||
+        hash.includes('agent');
+
+      const hasAdminRoute =
+        path.includes('/admin') ||
+        path.includes('/command') ||
+        path.includes('/secret') ||
+        path.includes('/dashboard') ||
+        searchParams.has('admin') ||
+        searchParams.get('secret') === 'webdot-admin' ||
+        searchParams.get('portal') === 'secure' ||
+        hash.includes('admin') ||
+        hash.includes('command') ||
+        hash.includes('secret');
+
+      if (hasAgentRoute) {
+        setCurrentView('agent');
+        try {
+          const cleanUrl = window.location.protocol + '//' + window.location.host + window.location.pathname;
+          window.history.replaceState({}, document.title, cleanUrl);
+        } catch (e) {}
         return;
       }
-      const search = window.location.search;
-      const hash = window.location.hash;
-      const searchParams = new URLSearchParams(search);
-      
-      const hasSecretQuery = 
-        searchParams.has('admin') || 
-        searchParams.get('secret') === 'webdot-admin' || 
-        searchParams.get('portal') === 'secure' ||
-        searchParams.has('portal');
-        
-      const hasSecretHash = 
-        hash === '#admin' || 
-        hash === '#/admin' || 
-        hash === '#admin-portal' || 
-        hash === '#webdot-admin';
 
-      if (hasSecretQuery || hasSecretHash) {
+      if (hasAdminRoute) {
         setIsAdmin(true);
         localStorage.setItem('webdot_admin_authorized', 'true');
         sessionStorage.setItem('webdot_authenticated', 'true');
@@ -121,9 +139,13 @@ export default function App() {
       }
     };
 
-    checkAdminAccess();
-    window.addEventListener('hashchange', checkAdminAccess);
-    return () => window.removeEventListener('hashchange', checkAdminAccess);
+    checkDirectUrlAccess();
+    window.addEventListener('hashchange', checkDirectUrlAccess);
+    window.addEventListener('popstate', checkDirectUrlAccess);
+    return () => {
+      window.removeEventListener('hashchange', checkDirectUrlAccess);
+      window.removeEventListener('popstate', checkDirectUrlAccess);
+    };
   }, []);
 
   const handleLockPortal = () => {
@@ -179,7 +201,7 @@ export default function App() {
       {
         id: 'leads',
         label: 'Total Leads',
-        value: totalLeads.toLocaleString(),
+        value: (totalLeads ?? 0).toLocaleString(),
         change: '+12% ↑',
         status: 'growth',
         icon: 'person_add',
@@ -272,30 +294,42 @@ export default function App() {
       });
   }, []);
 
-  // Sync data function that queries the live Express backend server
-  const fetchLiveServerData = React.useCallback(async (isSilent = false) => {
-    // If the Express server is known to be offline (e.g. static/Vercel environments), skip the Express ping and fetch Firestore directly
-    if (!isServerOnlineRef.current) {
+  const fetchDirectFromFirestore = React.useCallback(async (isSilent = false) => {
+    try {
+      let fetchedInquiries = inquiriesRef.current;
       try {
         const inquiriesSnap = await getDocs(collection(db, "inquiries"));
-        const fetchedInquiries = inquiriesSnap.docs.map(docSnap => docSnap.data() as Inquiry);
+        fetchedInquiries = inquiriesSnap.docs.map(docSnap => docSnap.data() as Inquiry);
         fetchedInquiries.sort((a, b) => b.id.localeCompare(a.id));
         setInquiries(fetchedInquiries);
         localStorage.setItem('webdot_inquiries', JSON.stringify(fetchedInquiries));
+      } catch (err) {
+        console.warn("Direct inquiries query offline/cached:", err);
+      }
 
+      let fetchedProjects = projectsRef.current;
+      try {
         const projectsSnap = await getDocs(collection(db, "projects"));
-        const fetchedProjects = projectsSnap.docs.map(docSnap => docSnap.data() as Project);
+        fetchedProjects = projectsSnap.docs.map(docSnap => docSnap.data() as Project);
         fetchedProjects.sort((a, b) => b.id.localeCompare(a.id));
         setProjects(fetchedProjects);
         localStorage.setItem('webdot_projects', JSON.stringify(fetchedProjects));
+      } catch (err) {
+        console.warn("Direct projects query offline/cached:", err);
+      }
 
+      let fetchedTestimonials = testimonialsRef.current;
+      try {
         const testimonialsSnap = await getDocs(collection(db, "testimonials"));
-        const fetchedTestimonials = testimonialsSnap.docs.map(docSnap => docSnap.data() as Testimonial);
+        fetchedTestimonials = testimonialsSnap.docs.map(docSnap => docSnap.data() as Testimonial);
         fetchedTestimonials.sort((a, b) => b.id.localeCompare(a.id));
         setTestimonials(fetchedTestimonials);
         localStorage.setItem('webdot_testimonials', JSON.stringify(fetchedTestimonials));
+      } catch (err) {
+        console.warn("Direct testimonials query offline/cached:", err);
+      }
 
-        // Fetch categories directly from firestore
+      try {
         const categoriesSnap = await getDocs(collection(db, "categories"));
         let fetchedCategories = categoriesSnap.docs.map(docSnap => (docSnap.data() as any).name as string);
         if (fetchedCategories.length === 0) {
@@ -305,18 +339,20 @@ export default function App() {
         }
         setCategories(fetchedCategories);
         localStorage.setItem('webdot_categories', JSON.stringify(fetchedCategories));
+      } catch (err) {
+        console.warn("Direct categories query offline/cached:", err);
+      }
 
-        // Fetch quotations directly from firestore
-        try {
-          const quotationsSnap = await getDocs(collection(db, "quotations"));
-          const fetchedQuotations = quotationsSnap.docs.map(docSnap => docSnap.data() as Quotation);
-          setQuotations(fetchedQuotations);
-          localStorage.setItem('webdot_quotations', JSON.stringify(fetchedQuotations));
-        } catch (qErr) {
-          console.warn("Direct quotations firestore query failed on offline-mode:", qErr);
-        }
+      try {
+        const quotationsSnap = await getDocs(collection(db, "quotations"));
+        const fetchedQuotations = quotationsSnap.docs.map(docSnap => docSnap.data() as Quotation);
+        setQuotations(fetchedQuotations);
+        localStorage.setItem('webdot_quotations', JSON.stringify(fetchedQuotations));
+      } catch (qErr) {
+        console.warn("Direct quotations query offline/cached:", qErr);
+      }
 
-        // Fetch metrics
+      try {
         const metricsDoc = await getDoc(doc(db, "metrics", "dashboard"));
         if (metricsDoc.exists()) {
           const metrics = metricsDoc.data();
@@ -324,12 +360,12 @@ export default function App() {
           const activeProjects = fetchedProjects.filter(p => p.status === 'published').length;
           const approvedReviews = fetchedTestimonials.filter(t => t.status === 'approved').length;
           const totalVisitors = metrics.visitors || 8420;
-          
+
           const localStats = [
             {
               id: 'leads',
               label: 'Total Leads',
-              value: totalLeads.toLocaleString(),
+              value: (totalLeads ?? 0).toLocaleString(),
               change: '+12% ↑',
               status: 'growth',
               icon: 'person_add',
@@ -365,18 +401,31 @@ export default function App() {
           ];
           setStats(localStats);
           localStorage.setItem('webdot_stats', JSON.stringify(localStats));
+        } else {
+          calculateStatsLocally(fetchedProjects, fetchedTestimonials, fetchedInquiries);
         }
-        if (!isSilent) {
-          addLog(`SYNC_COMPLETE: Live data stream pulled directly from Cloud Firestore (Vercel Serverless mode).`);
-        }
-      } catch (fbError) {
-        console.error('Direct Firestore fetch failed:', fbError);
-        setServerOnline(false);
-        calculateStatsLocally(projectsRef.current, testimonialsRef.current, inquiriesRef.current);
-        if (!isSilent) {
-          addLog(`SYNC_WARNING: Live server and Cloud Firestore unreachable. Cascaded to LocalStorage.`);
-        }
+      } catch (mErr) {
+        calculateStatsLocally(fetchedProjects, fetchedTestimonials, fetchedInquiries);
       }
+
+      if (!isSilent) {
+        addLog(`SYNC_COMPLETE: Live data stream pulled directly from Cloud Firestore (Vercel Serverless mode).`);
+      }
+    } catch (fbError) {
+      console.warn('Direct Firestore fetch offline:', fbError);
+      setServerOnline(false);
+      calculateStatsLocally(projectsRef.current, testimonialsRef.current, inquiriesRef.current);
+      if (!isSilent) {
+        addLog(`SYNC_WARNING: Live server and Cloud Firestore unreachable. Cascaded to LocalStorage.`);
+      }
+    }
+  }, [calculateStatsLocally]);
+
+  // Sync data function that queries the live Express backend server
+  const fetchLiveServerData = React.useCallback(async (isSilent = false) => {
+    // If the Express server is known to be offline (e.g. static/Vercel environments), skip the Express ping and fetch Firestore directly
+    if (!isServerOnlineRef.current) {
+      await fetchDirectFromFirestore(isSilent);
       return;
     }
 
@@ -438,113 +487,9 @@ export default function App() {
       }
     } catch (error) {
       console.warn('Backend server APIs are unavailable. Cascading to direct Cloud Firestore queries...', error);
-      
-      // Try to fetch from Firestore directly (e.g. for static Vercel deployment where Express backend is offline)
-      try {
-        const inquiriesSnap = await getDocs(collection(db, "inquiries"));
-        const fetchedInquiries = inquiriesSnap.docs.map(docSnap => docSnap.data() as Inquiry);
-        fetchedInquiries.sort((a, b) => b.id.localeCompare(a.id));
-        setInquiries(fetchedInquiries);
-        localStorage.setItem('webdot_inquiries', JSON.stringify(fetchedInquiries));
-
-        const projectsSnap = await getDocs(collection(db, "projects"));
-        const fetchedProjects = projectsSnap.docs.map(docSnap => docSnap.data() as Project);
-        fetchedProjects.sort((a, b) => b.id.localeCompare(a.id));
-        setProjects(fetchedProjects);
-        localStorage.setItem('webdot_projects', JSON.stringify(fetchedProjects));
-
-        const testimonialsSnap = await getDocs(collection(db, "testimonials"));
-        const fetchedTestimonials = testimonialsSnap.docs.map(docSnap => docSnap.data() as Testimonial);
-        fetchedTestimonials.sort((a, b) => b.id.localeCompare(a.id));
-        setTestimonials(fetchedTestimonials);
-        localStorage.setItem('webdot_testimonials', JSON.stringify(fetchedTestimonials));
-
-        // Fetch categories directly from firestore
-        const categoriesSnap = await getDocs(collection(db, "categories"));
-        let fetchedCategories = categoriesSnap.docs.map(docSnap => (docSnap.data() as any).name as string);
-        if (fetchedCategories.length === 0) {
-          fetchedCategories = initialCategories;
-        } else {
-          fetchedCategories.sort((a, b) => a.localeCompare(b));
-        }
-        setCategories(fetchedCategories);
-        localStorage.setItem('webdot_categories', JSON.stringify(fetchedCategories));
-
-        // Fetch quotations directly from firestore
-        try {
-          const quotationsSnap = await getDocs(collection(db, "quotations"));
-          const fetchedQuotations = quotationsSnap.docs.map(docSnap => docSnap.data() as Quotation);
-          setQuotations(fetchedQuotations);
-          localStorage.setItem('webdot_quotations', JSON.stringify(fetchedQuotations));
-        } catch (qErr) {
-          console.warn("Direct quotations firestore query failed on catch fallback:", qErr);
-        }
-
-        // Fetch metrics
-        const metricsDoc = await getDoc(doc(db, "metrics", "dashboard"));
-        if (metricsDoc.exists()) {
-          const metrics = metricsDoc.data();
-          const totalLeads = fetchedInquiries.length;
-          const activeProjects = fetchedProjects.filter(p => p.status === 'published').length;
-          const approvedReviews = fetchedTestimonials.filter(t => t.status === 'approved').length;
-          const totalVisitors = metrics.visitors || 8420;
-          
-          const localStats = [
-            {
-              id: 'leads',
-              label: 'Total Leads',
-              value: totalLeads.toLocaleString(),
-              change: '+12% ↑',
-              status: 'growth',
-              icon: 'person_add',
-              sparkline: metrics.weeklyPerformance?.leads || [15, 5, 12, 8, 15, 5, 10]
-            },
-            {
-              id: 'projects',
-              label: 'Active Projects',
-              value: activeProjects.toString(),
-              change: 'Stable',
-              status: 'stable',
-              icon: 'rocket_launch',
-              sparkline: [10, 18, 10, 15, 5, 12, activeProjects]
-            },
-            {
-              id: 'visitors',
-              label: 'Website Visitors',
-              value: totalVisitors >= 1000 ? (totalVisitors / 1000).toFixed(1) + 'k' : totalVisitors.toString(),
-              change: '+4% ↑',
-              status: 'growth',
-              icon: 'visibility',
-              sparkline: metrics.weeklyPerformance?.traffic || [180, 100, 150, 50, 120, 80, 150]
-            },
-            {
-              id: 'reviews',
-              label: 'Approved Reviews',
-              value: approvedReviews.toString(),
-              change: '+85%',
-              status: 'growth',
-              icon: 'thumb_up',
-              sparkline: [5, 15, 5, 10, 12, 8, approvedReviews]
-            }
-          ];
-          setStats(localStats);
-          localStorage.setItem('webdot_stats', JSON.stringify(localStats));
-        }
-
-        setServerOnline(false); // Express backend is offline, but Firestore direct connection is live. Mark as Express offline to stop repetitive fetch errors.
-        if (!isSilent) {
-          addLog(`SYNC_COMPLETE: Live data stream pulled directly from Cloud Firestore (Vercel Serverless mode).`);
-        }
-      } catch (fbError) {
-        console.error('Direct Firestore fetch failed:', fbError);
-        setServerOnline(false);
-        calculateStatsLocally(projectsRef.current, testimonialsRef.current, inquiriesRef.current);
-        if (!isSilent) {
-          addLog(`SYNC_WARNING: Live server and Cloud Firestore unreachable. Cascaded to LocalStorage.`);
-        }
-      }
+      await fetchDirectFromFirestore(isSilent);
     }
-  }, [calculateStatsLocally]);
+  }, [fetchDirectFromFirestore, calculateStatsLocally]);
 
   // Perform initial fetch on mount and setup polling
   React.useEffect(() => {
@@ -564,7 +509,7 @@ export default function App() {
   const [consultForm, setConsultForm] = useState({ name: '', email: '', date: '', notes: '' });
 
   // Navigation action
-  const handleNavigate = (view: 'website' | 'command') => {
+  const handleNavigate = (view: 'website' | 'command' | 'agent') => {
     setCurrentView(view);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     addLog(`VIEW_CHANGE: Switched context to layout view '${view.toUpperCase()}'`);
@@ -1122,7 +1067,12 @@ export default function App() {
 
       {/* CORE VIEWPORT */}
       <main className="flex-1">
-        {currentView === 'website' ? (
+        {currentView === 'agent' ? (
+          <EmployeePortal
+            onNavigateHome={() => setCurrentView('website')}
+            categories={categories}
+          />
+        ) : currentView === 'website' ? (
           <LandingPage 
             projects={projects}
             testimonials={testimonials}
@@ -1132,6 +1082,7 @@ export default function App() {
             onSubmitProject={handleClientProjectSubmit}
             categories={categories}
             onAddCategory={handleAddCategory}
+            onNavigateAgentPortal={() => setCurrentView('agent')}
           />
         ) : (
           <AdminCommandDashboard 
