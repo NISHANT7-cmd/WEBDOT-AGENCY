@@ -1,4 +1,4 @@
-import { Project, Testimonial, Inquiry, StatItem } from './types';
+import type { Project, Testimonial, Inquiry, StatItem } from './types.js';
 
 export const initialProjects: Project[] = [
   {

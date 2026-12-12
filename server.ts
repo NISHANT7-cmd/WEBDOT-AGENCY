@@ -15,16 +15,18 @@ import {
   query, 
   limit 
 } from "firebase/firestore";
-import { initialProjects, initialTestimonials, initialInquiries } from "./src/initialData";
-import { SUPABASE_SCHEMA_SQL } from "./src/lib/supabaseSchemaSql";
+import { initialProjects, initialTestimonials, initialInquiries } from "./src/initialData.js";
+import { SUPABASE_SCHEMA_SQL } from "./src/lib/supabaseSchemaSql.js";
 import {
   SUPABASE_TABLES,
   SupabaseTableName,
+  getSupabaseConfigFromEnv,
+  isSupabaseConfigured,
   upsertRecordToSupabase,
   deleteRecordFromSupabase,
   syncAllFirestoreToSupabase,
   uploadFileToSupabaseStorage
-} from "./src/lib/supabaseServer";
+} from "./src/lib/supabaseServer.js";
 
 dotenv.config();
 
@@ -194,8 +196,14 @@ async function seedDatabaseIfNeeded() {
   }
 }
 
-// Trigger initial Firestore database seeding
-seedDatabaseIfNeeded();
+const isVercelRuntime = Boolean(
+  process.env.VERCEL || process.env.VERCEL_ENV || process.env.NOW_REGION
+);
+
+// Trigger initial Firestore database seeding only on persistent local/dev server
+if (!isVercelRuntime) {
+  seedDatabaseIfNeeded();
+}
 
 // Helper functions for Firestore metrics access
 async function getDashboardMetrics() {
@@ -846,6 +854,18 @@ app.delete("/api/quotations/:id", async (req, res) => {
 // SUPABASE DATABASE TABLES & STORAGE SYNC APIS
 // ==========================================
 
+app.get("/api/supabase/status", (_req, res) => {
+  const { url, key, bucket } = getSupabaseConfigFromEnv();
+  return res.json({
+    success: true,
+    configured: isSupabaseConfigured(),
+    hasUrl: Boolean(url && !url.includes("your-project-ref")),
+    hasKey: Boolean(key && !key.startsWith("MY_")),
+    bucket,
+    runtime: isVercelRuntime ? "vercel" : "server"
+  });
+});
+
 app.get("/api/supabase/schema", (req, res) => {
   if (req.query.download === "1") {
     res.setHeader("Content-Type", "application/sql; charset=utf-8");
@@ -944,10 +964,22 @@ app.post("/api/supabase/storage/upload", async (req, res) => {
   }
 });
 
+// Global JSON error middleware so API routes never leak raw HTML or plain-text errors
+app.use("/api", (err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error("Express API error:", err);
+  if (!res.headersSent) {
+    res.status(err?.status || 500).json({
+      success: false,
+      error: err?.message || "Internal server error"
+    });
+  }
+});
+
 // Vite middleware for development
 async function setupVite() {
   if (process.env.NODE_ENV !== "production") {
-    const { createServer: createViteServer } = await import("vite");
+    const vitePkg = "vite";
+    const { createServer: createViteServer } = await import(/* @vite-ignore */ vitePkg);
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
@@ -966,7 +998,7 @@ async function setupVite() {
   });
 }
 
-if (process.env.NODE_ENV !== "production" || !process.env.VERCEL) {
+if (!isVercelRuntime) {
   setupVite();
 }
 

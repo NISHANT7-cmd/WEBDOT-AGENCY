@@ -27,12 +27,15 @@ export function getSupabaseConfigFromEnv() {
     process.env.SUPABASE_URL ||
     process.env.NEXT_PUBLIC_SUPABASE_URL ||
     process.env.VITE_SUPABASE_URL ||
+    process.env.SUPABASE_PROJECT_URL ||
     '';
 
   const key =
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SECRET_KEY ||
     process.env.SUPABASE_ANON_KEY ||
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
     process.env.VITE_SUPABASE_ANON_KEY ||
     '';
 
@@ -42,7 +45,13 @@ export function getSupabaseConfigFromEnv() {
 
 export function isSupabaseConfigured(): boolean {
   const { url, key } = getSupabaseConfigFromEnv();
-  return Boolean(url && key && !url.includes('your-project-ref'));
+  return Boolean(
+    url &&
+    key &&
+    !url.includes('your-project-ref') &&
+    !key.startsWith('MY_') &&
+    /^https?:\/\//i.test(url)
+  );
 }
 
 export function getSupabaseServerClient(): SupabaseClient | null {
@@ -371,8 +380,24 @@ export async function deleteRecordFromSupabase(
   }
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 export async function syncAllFirestoreToSupabase(
-  firestoreDb: Firestore,
+  firestoreDb: Firestore | null,
   extraRecords?: Partial<Record<SupabaseTableName, Record<string, any>[]>>
 ) {
   const client = getSupabaseServerClient();
@@ -390,58 +415,77 @@ export async function syncAllFirestoreToSupabase(
   const errors: Record<string, string> = {};
   let needsSchemaSetup = false;
 
-  for (const table of SUPABASE_TABLES) {
-    const mergedMap = new Map<string, Record<string, any>>();
+  await Promise.all(
+    SUPABASE_TABLES.map(async (table) => {
+      const mergedMap = new Map<string, Record<string, any>>();
 
-    // 1. Read existing records from Firestore
-    try {
-      const snap = await getDocs(collection(firestoreDb, table));
-      snap.forEach((docSnap) => {
-        const data = docSnap.data() || {};
-        const docId = String(data.id || docSnap.id);
-        mergedMap.set(docId, { ...data, id: docId });
-      });
-    } catch (fsErr: any) {
-      // Collection might not exist or be empty; continue with extraRecords
-    }
+      // 1. Read existing records from Firestore with a fast serverless-safe timeout
+      if (firestoreDb) {
+        try {
+          const snap = await withTimeout(
+            getDocs(collection(firestoreDb, table)),
+            3500,
+            `Firestore read (${table})`
+          );
+          snap.forEach((docSnap) => {
+            const data = docSnap.data() || {};
+            const docId = String(data.id || docSnap.id);
+            mergedMap.set(docId, { ...data, id: docId });
+          });
+        } catch {
+          // Collection might not exist, be empty, or slow on cold start; continue with extraRecords
+        }
+      }
 
-    // 2. Merge optional client-side / localStorage records sent along
-    const extraList = extraRecords?.[table];
-    if (Array.isArray(extraList)) {
-      for (const item of extraList) {
-        if (item && typeof item === 'object') {
-          const itemId = String(item.id || `${table}_${mergedMap.size + 1}`);
-          if (!mergedMap.has(itemId)) {
-            mergedMap.set(itemId, { ...item, id: itemId });
+      // 2. Merge optional client-side / localStorage records sent along
+      const extraList = extraRecords?.[table];
+      if (Array.isArray(extraList)) {
+        for (const item of extraList) {
+          if (item && typeof item === 'object') {
+            const itemId = String(item.id || `${table}_${mergedMap.size + 1}`);
+            if (!mergedMap.has(itemId)) {
+              mergedMap.set(itemId, { ...item, id: itemId });
+            }
           }
         }
       }
-    }
 
-    const rows = Array.from(mergedMap.values()).map((rec) =>
-      mapRecordToSupabaseRow(table, rec, rec.id)
-    );
+      const rows = Array.from(mergedMap.values()).map((rec) =>
+        mapRecordToSupabaseRow(table, rec, rec.id)
+      );
 
-    if (rows.length === 0) {
-      syncedCounts[table] = 0;
-      continue;
-    }
-
-    const { error } = await client.from(table).upsert(rows, { onConflict: 'id' });
-    if (error) {
-      errors[table] = error.message;
-      syncedCounts[table] = 0;
-      if (
-        error.message.includes('does not exist') ||
-        error.message.includes('schema cache') ||
-        error.message.includes('Could not find the table')
-      ) {
-        needsSchemaSetup = true;
+      if (rows.length === 0) {
+        syncedCounts[table] = 0;
+        return;
       }
-    } else {
-      syncedCounts[table] = rows.length;
-    }
-  }
+
+      // 3. Upsert in batches of 200 rows
+      const batchSize = 200;
+      let tableError: string | null = null;
+      for (let i = 0; i < rows.length; i += batchSize) {
+        const chunk = rows.slice(i, i + batchSize);
+        const { error } = await client.from(table).upsert(chunk, { onConflict: 'id' });
+        if (error) {
+          tableError = error.message;
+          break;
+        }
+      }
+
+      if (tableError) {
+        errors[table] = tableError;
+        syncedCounts[table] = 0;
+        if (
+          tableError.includes('does not exist') ||
+          tableError.includes('schema cache') ||
+          tableError.includes('Could not find the table')
+        ) {
+          needsSchemaSetup = true;
+        }
+      } else {
+        syncedCounts[table] = rows.length;
+      }
+    })
+  );
 
   const totalSynced = Object.values(syncedCounts).reduce((a, b) => a + b, 0);
   return {

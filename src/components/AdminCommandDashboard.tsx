@@ -789,10 +789,42 @@ export default function AdminCommandDashboard({
         }
       } catch {}
 
-      const extraRecords = {
+      const sanitizePayload = <T,>(val: T): T => {
+        try {
+          return JSON.parse(
+            JSON.stringify(val, (_k, v) =>
+              typeof v === 'string' && v.startsWith('data:') && v.length > 200000
+                ? `${v.slice(0, 128)}...[truncated-for-sync]`
+                : v
+            )
+          );
+        } catch {
+          return val;
+        }
+      };
+
+      const visitorsStat = stats.find((s) => s.id === 'visitors');
+      const leadsStat = stats.find((s) => s.id === 'leads');
+      const parsedVisitors = visitorsStat
+        ? visitorsStat.value.endsWith('k')
+          ? Math.round(parseFloat(visitorsStat.value) * 1000)
+          : Number(String(visitorsStat.value).replace(/,/g, '')) || 8420
+        : 8420;
+
+      const extraRecords = sanitizePayload({
         projects,
         testimonials,
         inquiries,
+        metrics: [
+          {
+            id: 'dashboard',
+            visitors: parsedVisitors,
+            weeklyPerformance: {
+              traffic: visitorsStat?.sparkline || [180, 100, 150, 50, 120, 80, 150],
+              leads: leadsStat?.sparkline || [15, 5, 12, 8, 15, 5, 10]
+            }
+          }
+        ],
         categories: categories.map(cat => ({
           id: cat.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-'),
           name: cat
@@ -804,14 +836,33 @@ export default function AdminCommandDashboard({
         employee_withdrawals: adminWithdrawals,
         agents: localAgents,
         agent_projects: localAgentProjects
-      };
+      });
 
       const res = await fetch('/api/supabase/sync-all', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ extraRecords })
       });
-      const data = await res.json();
+
+      const rawText = await res.text();
+      let data: any = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
+      }
+
+      if (!data) {
+        const snippet = rawText ? rawText.slice(0, 160).trim() : `HTTP ${res.status}`;
+        setSupabaseSyncResult({
+          success: false,
+          configured: false,
+          error: `Server returned non-JSON response (${res.status}): ${snippet}. Check Vercel Function Logs if this persists.`
+        });
+        onAddLog(`SUPABASE_SYNC_ERROR: Server returned ${res.status} non-JSON response.`);
+        return;
+      }
+
       setSupabaseSyncResult(data);
       if (data.success) {
         onAddLog(`SUPABASE_SYNC_COMPLETE: Synced ${data.totalSynced || 0} records across all 14 Supabase tables.`);
