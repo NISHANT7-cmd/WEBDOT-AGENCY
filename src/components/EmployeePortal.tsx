@@ -2511,57 +2511,75 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
                     </div>
 
                     {/* Right Live Preview */}
-                    <div className="lg:col-span-5 bg-white text-slate-800 rounded-3xl p-6 space-y-4 shadow-2xl relative overflow-hidden lg:sticky lg:top-28">
-                      <div className="absolute top-0 right-0 bg-secondary px-3 py-1 text-[8px] font-mono font-bold text-background uppercase rounded-bl-xl flex items-center gap-1">
-                        <Sparkle className="w-2.5 h-2.5" /> LIVE PDF PREVIEW
+                    <div className="lg:col-span-5 bg-white text-slate-800 rounded-3xl p-6 space-y-3.5 shadow-2xl relative overflow-hidden lg:sticky lg:top-28 border border-slate-200">
+                      <div className="pointer-events-none absolute top-0 right-0 w-24 h-16 overflow-hidden">
+                        <div className="absolute -top-6 -right-8 w-28 h-12 bg-blue-100/90 rotate-[32deg]"></div>
+                        <div className="absolute -top-8 -right-8 w-24 h-10 bg-[#0b2545] rotate-[32deg]"></div>
                       </div>
-                      <div className="flex justify-between items-start border-b-2 border-slate-900 pb-3 pt-2 gap-3">
-                        <div>
-                          <img
-                            src="/assets/aistudio/webdot_539e8d2d.png"
-                            alt="WEBDot Agency Logo"
-                            className="h-9 w-auto object-contain select-none pointer-events-none"
-                          />
-                          <div className="text-[8px] text-slate-400 font-bold mt-1">PREPARED BY {currentEmployee.name.toUpperCase()}</div>
-                        </div>
-                        <div className="text-right text-[8px] text-slate-500 shrink-0">
-                          <div className="font-bold text-slate-800">WEBDOT AGENCY</div>
+                      <div className="relative z-10 flex items-center justify-between text-[8px] font-mono font-bold text-blue-700 uppercase">
+                        <span className="inline-flex items-center gap-1">
+                          <Sparkle className="w-2.5 h-2.5" /> Live PDF Preview
+                        </span>
+                      </div>
+                      <div className="relative z-10 flex justify-between items-center border-b-2 border-[#0b2545] pb-2.5 gap-3">
+                        <img
+                          src="/assets/aistudio/webdot_539e8d2d.png"
+                          alt="WEBDot Agency Logo"
+                          className="h-8 w-auto object-contain select-none pointer-events-none"
+                        />
+                        <div className="text-right text-[7.5px] text-slate-500 shrink-0">
+                          <div className="font-bold text-[#0b2545]">hello@webdot.agency</div>
                           <div>Valid Until: {quoteValidUntil}</div>
                         </div>
                       </div>
-                      <div>
-                        <div className="text-xs font-black text-slate-900">PROJECT COMMERCIAL QUOTATION</div>
-                        <div className="text-[10px] font-bold text-blue-600 mt-0.5">{quoteProjectName || 'Target Project Name'}</div>
-                        <div className="text-[9px] text-slate-500">For: {quoteClientName || 'Client'} ({quoteClientCompany || 'Company'})</div>
-                      </div>
-                      <div className="space-y-1.5">
-                        <div className="bg-slate-900 text-white text-[8px] font-bold p-1.5 rounded flex justify-between">
-                          <span>SCOPE (ONE-TIME DEV)</span>
-                          <span>AMOUNT ({quoteCurrency})</span>
+                      <div className="relative z-10 flex items-baseline justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-black tracking-tight">
+                            <span className="text-[#0b2545]">PROJECT </span>
+                            <span className="text-[#124ea3]">QUOTATION</span>
+                          </div>
+                          <div className="w-7 h-0.5 bg-[#124ea3] mt-0.5"></div>
                         </div>
-                        {quoteItems.map((item, i) => (
-                          <div key={i} className="flex justify-between text-[9px] py-1 border-b border-slate-100">
-                            <span className="pr-3">{item.description}</span>
-                            <span className="font-mono font-bold">{formatUiCurrency(item.amount, quoteCurrency)}</span>
-                          </div>
-                        ))}
-                        <div className="flex justify-between items-center pt-1.5">
+                        <div className="text-[7.5px] text-slate-500 truncate">By {currentEmployee.name}</div>
+                      </div>
+                      <div className="relative z-10 flex items-center gap-1.5 text-[9.5px] font-bold">
+                        <span className="w-1 h-3 rounded-full bg-[#124ea3] shrink-0"></span>
+                        <span className="text-[#0b2545]">Target:</span>
+                        <span className="text-[#124ea3] truncate">{quoteProjectName || 'Target Project Name'}</span>
+                      </div>
+                      <div className="relative z-10 text-[8.5px] text-slate-600">
+                        For: <strong className="text-[#0b2545]">{quoteClientName || 'Client'}</strong> ({quoteClientCompany || 'Company'})
+                      </div>
+                      <div className="relative z-10 rounded-xl border border-slate-200 overflow-hidden">
+                        <div className="bg-[#0b2545] text-white text-[7.5px] font-bold px-2.5 py-1.5 flex justify-between">
+                          <span>SCOPE (ONE-TIME DEV)</span>
+                          <span>COST ({quoteCurrency})</span>
+                        </div>
+                        <div className="divide-y divide-slate-100">
+                          {quoteItems.map((item, i) => (
+                            <div key={i} className="flex justify-between text-[8.5px] px-2.5 py-1.5 gap-2">
+                              <span className="line-clamp-1">{item.description}</span>
+                              <span className="font-mono tabular-nums font-semibold text-[#0b2545] shrink-0">{formatUiCurrency(item.amount, quoteCurrency)}</span>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="bg-[#e8f1fd] border-t border-blue-200 px-2.5 py-2 flex justify-between items-center gap-2">
                           <div>
-                            <div className="text-[9px] font-black text-slate-900">TOTAL ONE-TIME DEVELOPMENT</div>
-                            <div className="text-[7px] text-slate-500 italic">One-time payment for build & launch</div>
+                            <div className="text-[8px] font-black text-[#0b2545]">TOTAL ONE-TIME DEVELOPMENT</div>
+                            <div className="text-[6.8px] text-slate-600 italic">One-time payment for build &amp; launch</div>
                           </div>
-                          <div className="text-xs font-mono font-bold text-blue-600">{formatUiCurrency(totalQuoteAmount, quoteCurrency)}</div>
+                          <div className="text-[11px] font-mono tabular-nums font-extrabold text-[#124ea3] shrink-0">{formatUiCurrency(totalQuoteAmount, quoteCurrency)}</div>
                         </div>
                       </div>
 
-                      <div className="bg-blue-50 border border-blue-200 border-l-4 border-l-blue-600 rounded-lg p-3 space-y-1">
-                        <div className="text-[8.5px] font-black text-slate-900 uppercase">
-                          YEARLY WEBSITE CONTINUATION & HOSTING FEES
+                      <div className="relative z-10 bg-[#f0f7ff] border border-blue-300 rounded-xl p-2.5 space-y-1">
+                        <div className="text-[7.5px] font-black text-[#0b2545] uppercase">
+                          Yearly Website Continuation &amp; Hosting Fees
                         </div>
-                        <p className="text-[7.5px] text-slate-600 leading-normal">{quoteYearlyHostingNotes}</p>
-                        <div className="flex justify-between items-center pt-1 border-t border-blue-200/70">
-                          <span className="text-[8px] font-bold text-slate-800">{quoteYearlyHostingLabel}</span>
-                          <span className="text-[9px] font-mono font-bold text-emerald-700">
+                        <p className="text-[7px] text-slate-600 leading-normal">{quoteYearlyHostingNotes}</p>
+                        <div className="flex justify-between items-center pt-1 border-t border-blue-200/70 gap-2">
+                          <span className="text-[7.5px] font-bold text-slate-800 truncate">{quoteYearlyHostingLabel}</span>
+                          <span className="text-[9px] font-mono tabular-nums font-extrabold text-[#124ea3] shrink-0">
                             {formatUiCurrency(quoteYearlyHostingFee || 0, quoteCurrency)} / Year
                           </span>
                         </div>

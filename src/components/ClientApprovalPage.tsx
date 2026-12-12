@@ -330,117 +330,124 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
   const yearlyHosting = quotation?.yearlyHostingFee ?? deal?.yearlyHostingFee ?? (currency === 'INR' ? 4999 : 240);
 
   return (
-    <div className="min-h-screen bg-[#05070f] text-on-surface font-sans selection:bg-primary/30 pb-16">
-      {/* Top Minimal Branded Bar */}
+    <div className="min-h-screen bg-[#05070f] text-on-surface font-sans selection:bg-primary/30 pb-16 overflow-x-hidden">
+      {/* Compact Single-Row Top Bar (Mobile-Friendly) */}
       <header className="border-b border-white/10 bg-[#070a14]/95 backdrop-blur-xl sticky top-0 z-40">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-white p-1 shadow-lg shadow-primary/20 flex items-center justify-center shrink-0 border border-white/10">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-white p-1 shadow-md shadow-primary/15 flex items-center justify-center shrink-0 border border-white/10">
               <img
                 src="/assets/aistudio/web_9c82c5a3.png"
                 alt="WEBDot Logo"
                 className="w-full h-full object-contain select-none pointer-events-none"
               />
             </div>
-            <div>
-              <div className="text-xs font-mono font-extrabold text-white uppercase tracking-wider flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                WEBDot Client Deal & Quotation Approval
-              </div>
-              <div className="text-[10px] font-mono text-on-surface-variant">
-                Official Project Confirmation Portal
-              </div>
+            <div className="min-w-0 flex items-center gap-2">
+              <span className="text-sm font-display font-extrabold text-white tracking-tight truncate">
+                WEBDot
+              </span>
+              <span className="hidden sm:inline text-xs font-mono text-on-surface-variant whitespace-nowrap">
+                · Client Approval Portal
+              </span>
             </div>
           </div>
 
           <button
             type="button"
             onClick={onReturnHome}
-            className="text-xs font-mono text-on-surface-variant hover:text-white px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-mono text-on-surface-variant hover:text-white flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Visit WEBDot Site</span>
+            <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+            <span className="sm:hidden">Visit Site</span>
+            <span className="hidden sm:inline">Visit WEBDot Site</span>
           </button>
         </div>
       </header>
 
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-8 space-y-6">
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-5 sm:pt-8 space-y-5 sm:space-y-6">
         {loading ? (
-          <div className="glass-card p-12 rounded-3xl border border-white/10 bg-[#090c17]/90 text-center space-y-3">
+          <div className="glass-card p-10 sm:p-12 rounded-2xl sm:rounded-3xl border border-white/10 bg-[#090c17]/90 text-center space-y-3">
             <Sparkles className="w-8 h-8 text-primary mx-auto animate-pulse" />
-            <div className="text-sm font-mono text-white font-bold">Loading Project Agreement & Quotation...</div>
+            <div className="text-sm font-mono text-white font-bold">Loading Project Agreement &amp; Quotation...</div>
           </div>
         ) : !deal ? (
-          <div className="glass-card p-10 rounded-3xl border border-red-500/30 bg-red-500/5 text-center space-y-4">
+          <div className="glass-card p-8 sm:p-10 rounded-2xl sm:rounded-3xl border border-red-500/30 bg-red-500/5 text-center space-y-4">
             <AlertCircle className="w-10 h-10 text-red-400 mx-auto" />
             <h1 className="text-xl font-display font-bold text-white">Approval Link Unavailable</h1>
             <p className="text-xs text-on-surface-variant max-w-md mx-auto">{errorMsg}</p>
             <button
               type="button"
               onClick={onReturnHome}
-              className="px-6 py-2.5 rounded-xl bg-primary text-background font-bold text-xs cursor-pointer"
+              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-primary text-background font-bold text-xs cursor-pointer"
             >
               Return to WEBDot Agency
             </button>
           </div>
         ) : (
           <>
+            {/* Quiet Contextual Eyebrow */}
+            <div className="flex items-center gap-2 text-[11px] font-mono text-on-surface-variant px-0.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="truncate">Official Client Deal &amp; Quotation Confirmation</span>
+            </div>
+
             {/* Status Banner */}
             {actionDone === 'approved' && (
-              <div className="p-6 rounded-3xl bg-emerald-500/15 border border-emerald-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-start gap-3.5">
-                  <CheckCircle2 className="w-7 h-7 text-emerald-400 shrink-0 mt-0.5" />
-                  <div>
-                    <h2 className="text-base font-display font-bold text-white">
-                      Project Approved & Submitted to WEBDot Command Center!
-                    </h2>
-                    <p className="text-xs text-emerald-200/80 mt-1">
-                      Signed by <strong>{deal.clientApprovedBy || clientSignature}</strong>
-                      {deal.clientApprovedAt ? ` on ${new Date(deal.clientApprovedAt).toLocaleString()}` : ''}.
-                      Our engineering & admin command team has received this deal for immediate verification and kickoff.
-                    </p>
+              <div className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl bg-emerald-500/12 border border-emerald-500/35 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <h2 className="text-base font-display font-bold text-white leading-snug">
+                        Project Approved &amp; Submitted to WEBDot Command Center
+                      </h2>
+                      <p className="text-xs text-emerald-200/80 mt-1.5 leading-relaxed">
+                        Signed by <strong>{deal.clientApprovedBy || clientSignature}</strong>
+                        {deal.clientApprovedAt ? ` on ${new Date(deal.clientApprovedAt).toLocaleString()}` : ''}.
+                        Our engineering &amp; admin team has received this deal for immediate verification and kickoff.
+                      </p>
+                    </div>
                   </div>
                 </div>
-                <span className="px-3 py-1 rounded-full bg-emerald-500 text-black text-[10px] font-mono font-extrabold uppercase shrink-0">
-                  {deal.status === 'Approved' ? 'Admin Verified' : 'Sent to Command Center'}
-                </span>
+                <div className="flex items-center gap-2 pt-1 border-t border-emerald-500/20 text-[11px] font-mono font-bold text-emerald-300">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>{deal.status === 'Approved' ? 'Admin Verified' : 'Sent to Command Center'}</span>
+                </div>
               </div>
             )}
 
             {actionDone === 'declined' && (
-              <div className="p-6 rounded-3xl bg-amber-500/15 border border-amber-500/40 flex items-start gap-3.5">
-                <XCircle className="w-7 h-7 text-amber-400 shrink-0 mt-0.5" />
+              <div className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl bg-amber-500/15 border border-amber-500/40 flex items-start gap-3.5">
+                <XCircle className="w-6 h-6 text-amber-400 shrink-0 mt-0.5" />
                 <div>
                   <h2 className="text-base font-display font-bold text-white">Revision / Change Request Logged</h2>
-                  <p className="text-xs text-amber-200/80 mt-1">
-                    Feedback recorded: "{deal.clientDeclineReason}". Your representative ({deal.employeeName}) will share an updated proposal shortly.
+                  <p className="text-xs text-amber-200/80 mt-1 leading-relaxed">
+                    Feedback recorded: &ldquo;{deal.clientDeclineReason}&rdquo;. Your representative ({deal.employeeName}) will share an updated proposal shortly.
                   </p>
                 </div>
               </div>
             )}
 
             {/* Main Deal & Quotation Summary Card */}
-            <div className="glass-card p-6 sm:p-8 rounded-3xl border border-white/10 bg-[#090c17]/90 space-y-6">
+            <div className="glass-card p-4 sm:p-8 rounded-2xl sm:rounded-3xl border border-white/10 bg-[#090c17]/90 space-y-5 sm:space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-5">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                    <span className="px-2.5 py-0.5 rounded-full bg-primary/20 text-primary border border-primary/30 text-[10px] font-mono font-bold">
-                      SR: {deal.srNumber}
-                    </span>
-                    <span className="px-2.5 py-0.5 rounded-full bg-white/5 text-on-surface-variant border border-white/10 text-[10px] font-mono font-bold">
-                      DEAL ID: {deal.id}
-                    </span>
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono text-on-surface-variant">
+                    <span className="text-primary font-semibold">{deal.srNumber}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{deal.id}</span>
                     {deal.quotationId && (
-                      <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-[10px] font-mono font-bold">
-                        QUOTE: {deal.quotationId}
-                      </span>
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-cyan-300">{deal.quotationId}</span>
+                      </>
                     )}
                   </div>
-                  <h1 className="text-2xl font-display font-extrabold text-white">
+                  <h1 className="text-xl sm:text-2xl font-display font-extrabold text-white leading-tight break-words">
                     {deal.companyName} — {deal.projectType}
                   </h1>
-                  <p className="text-xs text-on-surface-variant mt-1">
-                    Prepared by WEBDot Representative <strong className="text-white">{deal.employeeName}</strong> ({deal.employeeCode})
+                  <p className="text-xs text-on-surface-variant">
+                    Prepared by <strong className="text-white">{deal.employeeName}</strong> ({deal.employeeCode})
                   </p>
                 </div>
 
@@ -450,50 +457,54 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
                     const qDoc = buildDownloadableQuotation();
                     if (qDoc) generateQuotationPDF(qDoc);
                   }}
-                  className="px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 hover:bg-white/15 text-white text-xs font-bold flex items-center gap-2 cursor-pointer shrink-0"
+                  className="min-h-[44px] w-full sm:w-auto px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 hover:bg-white/15 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                 >
-                  <Download className="w-4 h-4 text-primary" />
+                  <Download className="w-4 h-4 text-primary shrink-0" />
                   <span>Download Quotation PDF</span>
                 </button>
               </div>
 
               {/* Client & Payment Details Grid */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
+                <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2.5 min-w-0">
                   <div className="text-[10px] font-mono font-bold text-primary uppercase tracking-wider">Client Information</div>
-                  <div className="flex items-center gap-2 text-white font-semibold">
-                    <User className="w-3.5 h-3.5 text-on-surface-variant" /> {deal.clientName}
+                  <div className="flex items-center gap-2 text-white font-semibold min-w-0">
+                    <User className="w-3.5 h-3.5 text-on-surface-variant shrink-0" />
+                    <span className="truncate">{deal.clientName}</span>
                   </div>
-                  <div className="flex items-center gap-2 text-on-surface-variant">
-                    <Building className="w-3.5 h-3.5" /> {deal.companyName} ({deal.businessType})
+                  <div className="flex items-center gap-2 text-on-surface-variant min-w-0">
+                    <Building className="w-3.5 h-3.5 shrink-0" />
+                    <span className="break-words">{deal.companyName} ({deal.businessType})</span>
                   </div>
-                  <div className="flex items-center gap-2 text-on-surface-variant font-mono">
-                    <Phone className="w-3.5 h-3.5" /> {deal.phone}
+                  <div className="flex items-center gap-2 text-on-surface-variant font-mono tabular-nums min-w-0">
+                    <Phone className="w-3.5 h-3.5 shrink-0" />
+                    <span className="break-all">{deal.phone}</span>
                   </div>
-                  <div className="flex items-center gap-2 text-on-surface-variant font-mono">
-                    <Mail className="w-3.5 h-3.5" /> {deal.email}
+                  <div className="flex items-center gap-2 text-on-surface-variant font-mono min-w-0">
+                    <Mail className="w-3.5 h-3.5 shrink-0" />
+                    <span className="break-all">{deal.email}</span>
                   </div>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2">
-                  <div className="text-[10px] font-mono font-bold text-emerald-400 uppercase tracking-wider">Commercial & Retainer Summary</div>
-                  <div className="flex justify-between">
-                    <span className="text-on-surface-variant">One-Time Development Total:</span>
-                    <span className="font-mono font-bold text-white">{formatUiCurrency(oneTimeTotal, currency)}</span>
+                <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2.5 min-w-0">
+                  <div className="text-[10px] font-mono font-bold text-emerald-400 uppercase tracking-wider">Commercial &amp; Retainer Summary</div>
+                  <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
+                    <span className="text-on-surface-variant">One-Time Development Total</span>
+                    <span className="font-mono tabular-nums font-bold text-white">{formatUiCurrency(oneTimeTotal, currency)}</span>
                   </div>
                   {Number(deal.discount || 0) > 0 && (
-                    <div className="flex justify-between">
-                      <span className="text-on-surface-variant">Discount Applied:</span>
-                      <span className="font-mono text-amber-400">-{formatUiCurrency(deal.discount, currency)}</span>
+                    <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
+                      <span className="text-on-surface-variant">Discount Applied</span>
+                      <span className="font-mono tabular-nums text-amber-400">-{formatUiCurrency(deal.discount, currency)}</span>
                     </div>
                   )}
-                  <div className="flex justify-between">
-                    <span className="text-on-surface-variant">Advance Retainer Logged:</span>
-                    <span className="font-mono font-bold text-emerald-400">{formatUiCurrency(deal.advanceReceived, currency)}</span>
+                  <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
+                    <span className="text-on-surface-variant">Advance Retainer Logged</span>
+                    <span className="font-mono tabular-nums font-bold text-emerald-400">{formatUiCurrency(deal.advanceReceived, currency)}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-on-surface-variant">Payment Mode / UTR:</span>
-                    <span className="font-mono text-white">{deal.paymentMethod} • {deal.transactionId}</span>
+                  <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
+                    <span className="text-on-surface-variant">Payment Mode / UTR</span>
+                    <span className="font-mono text-white break-all text-right">{deal.paymentMethod} · {deal.transactionId}</span>
                   </div>
                 </div>
               </div>
@@ -502,26 +513,26 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
               {quotation && quotation.items && quotation.items.length > 0 && (
                 <div className="space-y-3">
                   <div className="text-xs font-mono font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-                    <FileText className="w-4 h-4 text-primary" />
-                    Included One-Time Development Scope ({quotation.id})
+                    <FileText className="w-4 h-4 text-primary shrink-0" />
+                    <span>Included One-Time Development Scope ({quotation.id})</span>
                   </div>
                   <div className="rounded-2xl border border-white/10 overflow-hidden bg-[#050811]">
                     <div className="divide-y divide-white/5 text-xs">
                       {quotation.items.map((item, idx) => (
-                        <div key={idx} className="p-3.5 flex justify-between items-center gap-4">
-                          <span className="text-on-surface">{item.description}</span>
-                          <span className="font-mono font-bold text-white shrink-0">
+                        <div key={idx} className="p-3.5 flex justify-between items-start sm:items-center gap-3">
+                          <span className="text-on-surface leading-relaxed">{item.description}</span>
+                          <span className="font-mono tabular-nums font-bold text-white shrink-0">
                             {formatUiCurrency(item.amount, currency)}
                           </span>
                         </div>
                       ))}
                     </div>
-                    <div className="p-3.5 bg-white/[0.03] border-t border-white/10 flex justify-between items-center">
+                    <div className="p-3.5 bg-white/[0.03] border-t border-white/10 flex flex-wrap justify-between items-center gap-2">
                       <div>
                         <span className="font-mono font-bold text-primary text-xs">TOTAL ONE-TIME DEVELOPMENT COST</span>
-                        <div className="text-[10px] text-on-surface-variant">One-time payment for design, development & launch</div>
+                        <div className="text-[10px] text-on-surface-variant">One-time payment for design, development &amp; launch</div>
                       </div>
-                      <span className="font-mono font-black text-base text-primary">
+                      <span className="font-mono tabular-nums font-black text-base text-primary">
                         {formatUiCurrency(oneTimeTotal, currency)}
                       </span>
                     </div>
@@ -530,13 +541,13 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
               )}
 
               {/* Yearly Website Hosting & Continuation Fee Clarity Box */}
-              <div className="p-5 rounded-2xl bg-blue-500/10 border border-blue-500/30 space-y-2">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="p-4 sm:p-5 rounded-2xl bg-blue-500/10 border border-blue-500/30 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
                   <div className="text-xs font-mono font-bold text-blue-300 uppercase tracking-wider flex items-center gap-2">
-                    <Server className="w-4 h-4 text-blue-400" />
-                    Yearly Website Continuation & Hosting Fees (Recurring Annual)
+                    <Server className="w-4 h-4 text-blue-400 shrink-0" />
+                    <span>Yearly Hosting &amp; Continuation Fee</span>
                   </div>
-                  <span className="text-sm font-mono font-black text-emerald-400">
+                  <span className="text-sm font-mono tabular-nums font-black text-emerald-400">
                     {formatUiCurrency(yearlyHosting, currency)} / Year
                   </span>
                 </div>
@@ -560,10 +571,10 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
                   )}
 
                   {!declineMode ? (
-                    <form onSubmit={handleApproveDeal} className="space-y-4 bg-emerald-500/5 border border-emerald-500/20 rounded-2xl p-5">
+                    <form onSubmit={handleApproveDeal} className="space-y-4 bg-emerald-500/5 border border-emerald-500/20 rounded-2xl p-4 sm:p-5">
                       <div className="text-sm font-display font-bold text-white flex items-center gap-2">
-                        <CheckSquare className="w-4 h-4 text-emerald-400" />
-                        Confirm & Approve Project Deal
+                        <CheckSquare className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <span>Confirm &amp; Approve Project Deal</span>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -577,7 +588,7 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
                             value={clientSignature}
                             onChange={(e) => setClientSignature(e.target.value)}
                             placeholder="Enter your full name"
-                            className="w-full bg-[#050811] border border-white/15 rounded-xl px-4 py-2.5 text-xs text-white focus:border-emerald-400 focus:outline-none"
+                            className="w-full min-h-[44px] bg-[#050811] border border-white/15 rounded-xl px-4 py-2.5 text-xs text-white focus:border-emerald-400 focus:outline-none"
                           />
                         </div>
                         <div className="space-y-1">
@@ -589,30 +600,30 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
                             value={clientNotes}
                             onChange={(e) => setClientNotes(e.target.value)}
                             placeholder="E.g. Approved to proceed immediately"
-                            className="w-full bg-[#050811] border border-white/15 rounded-xl px-4 py-2.5 text-xs text-white focus:border-emerald-400 focus:outline-none"
+                            className="w-full min-h-[44px] bg-[#050811] border border-white/15 rounded-xl px-4 py-2.5 text-xs text-white focus:border-emerald-400 focus:outline-none"
                           />
                         </div>
                       </div>
 
-                      <label className="flex items-start gap-2.5 text-xs text-on-surface cursor-pointer select-none">
+                      <label className="flex items-start gap-3 py-1 text-xs text-on-surface cursor-pointer select-none leading-relaxed">
                         <input
                           type="checkbox"
                           checked={agreedTerms}
                           onChange={(e) => setAgreedTerms(e.target.checked)}
-                          className="mt-0.5 rounded border-white/20 bg-[#050811] text-emerald-500 focus:ring-emerald-500"
+                          className="mt-1 h-4 w-4 shrink-0 rounded border-white/20 bg-[#050811] text-emerald-500 focus:ring-emerald-500"
                         />
                         <span>
                           I confirm the project scope, one-time development fee ({formatUiCurrency(oneTimeTotal, currency)}), and recurring yearly website hosting continuation charges ({formatUiCurrency(yearlyHosting, currency)}/year), and authorize submission to the WEBDot Command Center.
                         </span>
                       </label>
 
-                      <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                      <div className="flex flex-col sm:flex-row gap-3 pt-1">
                         <button
                           type="submit"
                           disabled={isProcessing}
-                          className="flex-1 bg-emerald-500 hover:brightness-110 text-black font-extrabold py-3.5 px-6 rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-emerald-500/20"
+                          className="min-h-[46px] flex-1 bg-emerald-500 hover:brightness-110 text-black font-extrabold py-3 px-6 rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-emerald-500/20 transition-all"
                         >
-                          <CheckCircle2 className="w-4 h-4" />
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
                           <span>{isProcessing ? 'Approving & Sending...' : 'Approve Deal & Send to Command Center'}</span>
                         </button>
                         <button
@@ -621,7 +632,7 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
                             setErrorMsg('');
                             setDeclineMode(true);
                           }}
-                          className="px-5 py-3.5 rounded-xl bg-white/5 border border-white/10 text-on-surface-variant hover:text-white text-xs font-bold cursor-pointer"
+                          className="min-h-[44px] px-5 py-3 rounded-xl bg-white/5 border border-white/10 text-on-surface-variant hover:text-white text-xs font-bold cursor-pointer transition-colors"
                         >
                           Request Changes
                         </button>

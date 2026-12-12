@@ -3843,92 +3843,130 @@ export default function AdminCommandDashboard({
 
             {/* Right Interactive Live-Preview (lg:col-span-5) */}
             <div className="lg:col-span-5 space-y-6 lg:sticky lg:top-24">
-              <div className="glass-card p-6 rounded-3xl border border-white/10 bg-white text-slate-800 space-y-6 shadow-2xl overflow-hidden relative">
+              <div className="glass-card p-6 rounded-3xl border border-slate-200 bg-white text-slate-800 space-y-4 shadow-2xl overflow-hidden relative">
                 
-                {/* Live Watermark Badge */}
-                <div className="absolute top-0 right-0 bg-secondary px-3 py-1 text-[8px] font-mono font-bold text-background uppercase tracking-widest rounded-bl-xl shadow flex items-center gap-1">
-                  <Sparkle className="w-2.5 h-2.5 animate-spin-slow" /> LIVE PREVIEW MATCHING PDF
+                {/* Executive Corner Ribbons */}
+                <div className="pointer-events-none absolute top-0 right-0 w-24 h-16 overflow-hidden">
+                  <div className="absolute -top-6 -right-8 w-28 h-12 bg-blue-100/90 rotate-[32deg]"></div>
+                  <div className="absolute -top-8 -right-8 w-24 h-10 bg-[#0b2545] rotate-[32deg]"></div>
+                </div>
+                <div className="pointer-events-none absolute bottom-0 left-0 w-20 h-14 overflow-hidden">
+                  <div className="absolute -bottom-6 -left-8 w-24 h-10 bg-blue-100/90 rotate-[32deg]"></div>
+                  <div className="absolute -bottom-8 -left-8 w-20 h-9 bg-[#0b2545] rotate-[32deg]"></div>
                 </div>
 
-                {/* PDF Header Mock */}
-                <div className="flex justify-between items-start border-b-2 border-slate-900 pb-4 pt-2 gap-3">
-                  <div>
+                {/* Live Tag */}
+                <div className="relative z-10 flex items-center justify-between text-[8px] font-mono font-bold text-blue-700 uppercase tracking-wider">
+                  <span className="inline-flex items-center gap-1">
+                    <Sparkle className="w-2.5 h-2.5" /> Live PDF Preview
+                  </span>
+                </div>
+
+                {/* PDF Header */}
+                <div className="relative z-10 flex items-center justify-between gap-3 border-b-2 border-[#0b2545] pb-3">
+                  <div className="flex items-center gap-3">
                     <img
                       src="/assets/aistudio/webdot_539e8d2d.png"
                       alt="WEBDot Agency Logo"
-                      className="h-10 w-auto object-contain select-none pointer-events-none"
+                      className="h-9 w-auto object-contain select-none pointer-events-none"
                     />
-                  </div>
-                  <div className="text-right text-[8px] text-slate-500 space-y-0.5 shrink-0">
-                    <div className="font-bold text-slate-800">WEBDOT CREATIVE AGENCY</div>
-                    <div>hello@webdot.agency</div>
-                    <div>https://webdot.agency</div>
+                    <div className="h-7 w-px bg-slate-300 hidden sm:block"></div>
+                    <div className="text-[8px] text-[#0b2545] space-y-0.5 hidden sm:block">
+                      <div className="flex items-center gap-1 font-medium">
+                        <Mail className="w-2.5 h-2.5" /> hello@webdot.agency
+                      </div>
+                      <div className="flex items-center gap-1 font-medium">
+                        <Globe className="w-2.5 h-2.5" /> https://webdot.agency
+                      </div>
+                    </div>
                   </div>
                 </div>
 
                 {/* Quotation title */}
-                <div className="space-y-1">
-                  <div className="text-sm font-black text-slate-900 tracking-tight">PROJECT COMMERCIAL QUOTATION</div>
-                  <div className="w-12 h-0.5 bg-blue-500"></div>
+                <div className="relative z-10 flex items-baseline justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-black tracking-tight">
+                      <span className="text-[#0b2545]">PROJECT </span>
+                      <span className="text-[#124ea3]">QUOTATION</span>
+                    </div>
+                    <div className="w-8 h-0.5 bg-[#124ea3] mt-0.5"></div>
+                  </div>
+                  <span className="text-[7.5px] text-slate-500">WEBDot Executive Desk</span>
                 </div>
 
-                {/* Metadata Grid */}
-                <div className="grid grid-cols-2 gap-3 text-[9px] bg-slate-50 p-3 rounded-lg border border-slate-100">
-                  <div className="space-y-1">
-                    <div className="font-bold text-slate-900 text-[8px] tracking-wide uppercase">QUOTATION DETAILS</div>
-                    <div className="text-slate-600 font-mono">ID: {editingQuotationId || 'QT-[MOCK_ID]'}</div>
-                    <div className="text-slate-600">Issued: {quoteDate}</div>
-                    <div className="text-slate-600">Valid: {quoteValidUntil}</div>
+                {/* Side-by-Side Metadata Cards */}
+                <div className="relative z-10 grid grid-cols-2 gap-2.5 text-[8.5px]">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
+                    <div className="bg-[#e8f1fd] border-b border-blue-200/70 px-2.5 py-1.5 font-bold text-[#0b2545] text-[7.5px] tracking-wide uppercase flex items-center gap-1">
+                      <FileText className="w-2.5 h-2.5" /> Quotation Details
+                    </div>
+                    <div className="p-2.5 space-y-1 text-slate-700">
+                      <div className="flex justify-between gap-1"><span className="font-semibold">ID:</span><span className="font-mono truncate">{editingQuotationId || 'QT-DRAFT'}</span></div>
+                      <div className="flex justify-between gap-1"><span className="font-semibold">Issued:</span><span className="tabular-nums">{quoteDate}</span></div>
+                      <div className="flex justify-between gap-1"><span className="font-semibold">Valid:</span><span className="tabular-nums">{quoteValidUntil}</span></div>
+                    </div>
                   </div>
-                  <div className="space-y-1">
-                    <div className="font-bold text-slate-900 text-[8px] tracking-wide uppercase">PREPARED FOR CLIENT</div>
-                    <div className="text-slate-800 font-semibold">{quoteClientName || 'Client Name'}</div>
-                    <div className="text-slate-600">{quoteClientCompany || 'Company'}</div>
-                    <div className="text-slate-500 font-mono text-[8px]">{quoteClientEmail || 'client@email.com'}</div>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
+                    <div className="bg-[#e8f1fd] border-b border-blue-200/70 px-2.5 py-1.5 font-bold text-[#0b2545] text-[7.5px] tracking-wide uppercase flex items-center gap-1">
+                      <Users className="w-2.5 h-2.5" /> Prepared For Client
+                    </div>
+                    <div className="p-2.5 space-y-1 text-slate-700">
+                      <div className="flex justify-between gap-1"><span className="font-semibold">Client:</span><span className="truncate font-semibold">{quoteClientName || 'Client Name'}</span></div>
+                      <div className="flex justify-between gap-1"><span className="font-semibold">Company:</span><span className="truncate">{quoteClientCompany || 'Company'}</span></div>
+                      <div className="flex justify-between gap-1"><span className="font-semibold">Email:</span><span className="font-mono text-[7.5px] truncate">{quoteClientEmail || 'N/A'}</span></div>
+                    </div>
                   </div>
                 </div>
 
                 {/* Target project name */}
-                <div className="text-[10px] text-slate-900 font-bold leading-snug">
-                  Target: <span className="text-blue-600 underline decoration-blue-200">{quoteProjectName || 'Project Target Scope Name'}</span>
+                <div className="relative z-10 flex items-center gap-1.5 text-[10px] font-bold">
+                  <span className="w-1 h-3.5 rounded-full bg-[#124ea3] shrink-0"></span>
+                  <span className="text-[#0b2545]">Project Target:</span>
+                  <span className="text-[#124ea3] truncate">{quoteProjectName || 'Project Target Scope Name'}</span>
                 </div>
 
                 {/* Table scope */}
-                <div className="space-y-2">
-                  <div className="bg-slate-900 text-white text-[8px] font-bold p-1.5 rounded flex justify-between tracking-wide">
+                <div className="relative z-10 rounded-xl border border-slate-200 overflow-hidden">
+                  <div className="bg-[#0b2545] text-white text-[7.5px] font-bold px-3 py-2 flex justify-between tracking-wide">
                     <span>SCOPE DESCRIPTION (ONE-TIME DEV)</span>
-                    <span className="pr-2">ESTIMATED COST ({quoteCurrency})</span>
+                    <span>COST ({quoteCurrency})</span>
                   </div>
-                  <div className="divide-y divide-slate-100 text-[9px]">
+                  <div className="divide-y divide-slate-100 text-[8.5px] bg-white">
                     {quoteItems.map((item, idx) => (
-                      <div key={idx} className="py-2 flex justify-between items-center text-slate-700">
-                        <span className="line-clamp-1 pr-4">{item.description}</span>
-                        <span className="font-mono font-semibold text-slate-900">{formatUiCurrency(Number(item.amount) || 0, quoteCurrency)}</span>
+                      <div key={idx} className="px-3 py-2 flex justify-between items-center text-slate-700 gap-2">
+                        <span className="line-clamp-1">{item.description}</span>
+                        <span className="font-mono tabular-nums font-semibold text-[#0b2545] shrink-0">{formatUiCurrency(Number(item.amount) || 0, quoteCurrency)}</span>
                       </div>
                     ))}
                   </div>
-                  <div className="border-t border-slate-300 pt-2 flex justify-between items-center">
+                  <div className="bg-[#e8f1fd] border-t border-blue-200 px-3 py-2.5 flex justify-between items-center gap-2">
                     <div>
-                      <span className="font-bold text-slate-900 text-[10px] block">TOTAL ONE-TIME DEVELOPMENT BUDGET</span>
-                      <span className="text-[7px] text-slate-500 italic">One-time payment for design, development & launch</span>
+                      <span className="font-bold text-[#0b2545] text-[8.5px] block">TOTAL ONE-TIME DEVELOPMENT BUDGET</span>
+                      <span className="text-[7px] text-slate-600 italic">(One-time payment for design, development &amp; deployment)</span>
                     </div>
-                    <span className="font-mono font-bold text-blue-600 text-[11px]">{formatUiCurrency(totalQuoteAmount ?? 0, quoteCurrency)}</span>
+                    <span className="font-mono tabular-nums font-extrabold text-[#124ea3] text-xs shrink-0">{formatUiCurrency(totalQuoteAmount ?? 0, quoteCurrency)}</span>
                   </div>
                 </div>
 
                 {/* Milestones Schedule Mock */}
-                <div className="space-y-2.5 pt-2 border-t border-slate-100">
-                  <div className="font-bold text-slate-900 text-[9px] tracking-wide uppercase">PAYMENT MILESTONES & SCHEDULE</div>
-                  <div className="space-y-2 text-[8px]">
+                <div className="relative z-10 space-y-2 pt-1">
+                  <div className="flex items-center gap-1.5 font-bold text-[#0b2545] text-[8.5px] tracking-wide uppercase">
+                    <span className="w-1 h-3 rounded-full bg-[#124ea3]"></span>
+                    Payment Milestones &amp; Schedule
+                  </div>
+                  <div className="space-y-2 text-[8px] pl-2 border-l border-blue-200 ml-1">
                     {quoteMilestones.map((milestone, idx) => {
                       const calculatedAmt = Math.round((totalQuoteAmount * (Number(milestone.percentage) || 0)) / 100);
                       return (
-                        <div key={idx} className="bg-slate-50 p-2 rounded border border-slate-100 space-y-0.5">
-                          <div className="flex justify-between items-center text-slate-900 font-bold">
-                            <span>{milestone.label || `Milestone Phase ${idx + 1}`} ({milestone.percentage}%)</span>
-                            <span className="font-mono text-blue-600 text-[9px]">{formatUiCurrency(calculatedAmt ?? 0, quoteCurrency)}</span>
+                        <div key={idx} className="relative pl-3 flex justify-between items-start gap-2">
+                          <span className="absolute -left-[4.5px] top-1 w-2 h-2 rounded-full bg-[#124ea3]"></span>
+                          <div>
+                            <div className="text-[#0b2545] font-bold">{milestone.label || `Milestone Phase ${idx + 1}`} ({milestone.percentage}%)</div>
+                            <p className="text-slate-500 text-[7px] leading-snug">{milestone.description || 'Milestone clearance conditions details...'}</p>
                           </div>
-                          <p className="text-slate-500 leading-normal text-[7.5px] italic">{milestone.description || 'Milestone clearance conditions details...'}</p>
+                          <span className="px-2 py-0.5 rounded bg-[#e8f1fd] font-mono tabular-nums font-bold text-[#124ea3] text-[8px] shrink-0">
+                            {formatUiCurrency(calculatedAmt ?? 0, quoteCurrency)}
+                          </span>
                         </div>
                       );
                     })}
@@ -3936,32 +3974,44 @@ export default function AdminCommandDashboard({
                 </div>
 
                 {/* Terms T&C Mock */}
-                <div className="space-y-1.5 pt-2 border-t border-slate-100">
-                  <div className="font-bold text-slate-900 text-[9px] tracking-wide uppercase">COMMERCIAL TERMS & CONDITIONS</div>
-                  <div className="space-y-1 text-[7.5px] text-slate-500 leading-normal font-sans">
+                <div className="relative z-10 space-y-1 pt-1">
+                  <div className="flex items-center gap-1.5 font-bold text-[#0b2545] text-[8.5px] tracking-wide uppercase">
+                    <span className="w-1 h-3 rounded-full bg-[#124ea3]"></span>
+                    Terms &amp; Conditions
+                  </div>
+                  <div className="space-y-0.5 text-[7.5px] text-slate-600 leading-normal font-sans pl-2">
                     {quoteTerms.map((term, idx) => (
                       <div key={idx} className="flex gap-1.5">
-                        <span className="font-bold text-slate-700">{idx + 1}.</span>
+                        <span className="font-bold text-[#0b2545]">{idx + 1}.</span>
                         <p>{term}</p>
                       </div>
                     ))}
                   </div>
                 </div>
 
-                {/* Yearly Hosting Continuation Box (End of PDF) */}
-                <div className="bg-blue-50 border border-blue-200 border-l-4 border-l-blue-600 rounded-lg p-3 space-y-1.5">
-                  <div className="text-[8.5px] font-black text-slate-900 uppercase tracking-wide">
-                    YEARLY WEBSITE CONTINUATION & HOSTING FEES (RECURRING ANNUAL)
+                {/* Yearly Hosting Continuation Box (3-Column Card) */}
+                <div className="relative z-10 bg-[#f0f7ff] border border-blue-300 rounded-xl p-2.5 grid grid-cols-12 gap-2 items-center">
+                  <div className="col-span-2 flex justify-center border-r border-blue-200 pr-2">
+                    <Server className="w-5 h-5 text-[#124ea3]" />
                   </div>
-                  <p className="text-[7.5px] text-slate-600 leading-normal">
-                    {quoteYearlyHostingNotes}
-                  </p>
-                  <div className="flex items-center justify-between pt-1 border-t border-blue-200/70">
-                    <span className="text-[8px] font-bold text-slate-800">{quoteYearlyHostingLabel}</span>
-                    <span className="text-[9.5px] font-mono font-bold text-emerald-700">
+                  <div className="col-span-6 border-r border-blue-200 pr-2 space-y-0.5">
+                    <div className="text-[7.5px] font-black text-[#0b2545] uppercase leading-tight">
+                      Yearly Website Continuation &amp; Hosting
+                    </div>
+                    <p className="text-[6.8px] text-slate-600 leading-snug line-clamp-3">
+                      {quoteYearlyHostingNotes}
+                    </p>
+                  </div>
+                  <div className="col-span-4 space-y-0.5">
+                    <div className="text-[6.8px] font-semibold text-slate-700 leading-tight line-clamp-2">{quoteYearlyHostingLabel}</div>
+                    <div className="text-[9.5px] font-mono tabular-nums font-extrabold text-[#124ea3]">
                       {formatUiCurrency(quoteYearlyHostingFee || 0, quoteCurrency)} / Year
-                    </span>
+                    </div>
                   </div>
+                </div>
+
+                <div className="relative z-10 text-center text-[7px] font-bold tracking-widest uppercase text-[#0b2545]/80 italic pt-1">
+                  Let&apos;s Build Something Extraordinary Together
                 </div>
 
                 {/* Download trigger */}
