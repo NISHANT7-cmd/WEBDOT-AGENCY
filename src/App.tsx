@@ -25,6 +25,7 @@ import {
   updateDoc, 
   deleteDoc 
 } from 'firebase/firestore';
+import { mirrorToSupabase } from './utils/supabaseMirror';
 
 const getLocalStorage = <T,>(key: string, fallback: T): T => {
   try {
@@ -560,6 +561,7 @@ export default function App() {
       console.warn('API Server unreachable, attempting direct Firestore operation...', err);
       try {
         await updateDoc(doc(db, "projects", id), { status: nextStatus });
+        mirrorToSupabase('projects', { ...proj, status: nextStatus });
         addLog(`CATALOG_STATUS_UPDATE: Project '${id}' toggled to '${nextStatus}' directly via Cloud Firestore.`);
         fetchLiveServerData(true);
       } catch (fbErr) {
@@ -586,6 +588,7 @@ export default function App() {
       console.warn('API Server unreachable, attempting direct Firestore operation...', err);
       try {
         await setDoc(doc(db, "projects", newProj.id), newProj);
+        mirrorToSupabase('projects', newProj);
         addLog(`CATALOG_ITEM_CREATED: Case study '${newProj.name}' created directly in Cloud Firestore.`);
         fetchLiveServerData(true);
       } catch (fbErr) {
@@ -622,6 +625,7 @@ export default function App() {
       try {
         const id = trimmed.toLowerCase().replace(/[^a-z0-9]+/g, "-");
         await setDoc(doc(db, "categories", id), { id, name: trimmed });
+        mirrorToSupabase('categories', { id, name: trimmed });
         addLog(`CATEGORY_CREATED: Dynamic project category '${trimmed}' saved directly to Cloud Firestore.`);
         fetchLiveServerData(true);
       } catch (fbErr) {
@@ -649,6 +653,7 @@ export default function App() {
       try {
         const id = trimmed.toLowerCase().replace(/[^a-z0-9]+/g, "-");
         await deleteDoc(doc(db, "categories", id));
+        mirrorToSupabase('categories', { id }, 'delete');
         addLog(`CATEGORY_DELETED: Dynamic project category '${trimmed}' purged directly from Cloud Firestore.`);
         fetchLiveServerData(true);
       } catch (fbErr) {
@@ -683,6 +688,7 @@ export default function App() {
       console.warn('API Server unreachable, attempting direct Firestore operation for quotation...', err);
       try {
         await setDoc(doc(db, "quotations", newQuote.id), newQuote);
+        mirrorToSupabase('quotations', newQuote);
         addLog(`QUOTATION_SAVED: Quotation for '${newQuote.clientName}' saved directly to Cloud Firestore.`);
         fetchLiveServerData(true);
       } catch (fbErr) {
@@ -705,6 +711,7 @@ export default function App() {
       console.warn('API Server unreachable, attempting direct Firestore operation...', err);
       try {
         await deleteDoc(doc(db, "quotations", id));
+        mirrorToSupabase('quotations', { id }, 'delete');
         addLog(`QUOTATION_DELETED: Quotation purged directly from Cloud Firestore.`);
         fetchLiveServerData(true);
       } catch (fbErr) {
@@ -727,6 +734,7 @@ export default function App() {
       console.warn('API Server unreachable, attempting direct Firestore operation...', err);
       try {
         await deleteDoc(doc(db, "projects", id));
+        mirrorToSupabase('projects', { id }, 'delete');
         addLog(`CATALOG_ITEM_DELETED: Project '${id}' purged directly from Cloud Firestore.`);
         fetchLiveServerData(true);
       } catch (fbErr) {
@@ -753,6 +761,8 @@ export default function App() {
       console.warn('API Server unreachable, attempting direct Firestore operation...', err);
       try {
         await updateDoc(doc(db, "testimonials", id), { status: 'approved' });
+        const targetTest = testimonials.find(t => t.id === id);
+        if (targetTest) mirrorToSupabase('testimonials', { ...targetTest, status: 'approved' });
         addLog(`TESTIMONIAL_APPROVED: Approved public review '${id}' directly in Cloud Firestore.`);
         fetchLiveServerData(true);
       } catch (fbErr) {
@@ -779,6 +789,8 @@ export default function App() {
       console.warn('API Server unreachable, attempting direct Firestore operation...', err);
       try {
         await updateDoc(doc(db, "testimonials", id), { status: 'rejected' });
+        const targetTest = testimonials.find(t => t.id === id);
+        if (targetTest) mirrorToSupabase('testimonials', { ...targetTest, status: 'rejected' });
         addLog(`TESTIMONIAL_REJECTED: Testimonial '${id}' rejected directly in Cloud Firestore.`);
         fetchLiveServerData(true);
       } catch (fbErr) {
@@ -800,6 +812,7 @@ export default function App() {
       console.warn('API Server unreachable, attempting direct Firestore operation...', err);
       try {
         await deleteDoc(doc(db, "inquiries", id));
+        mirrorToSupabase('inquiries', { id }, 'delete');
         addLog(`LEAD_RESOLVED: Lead inquiry '${id}' archived directly in Cloud Firestore.`);
         fetchLiveServerData(true);
       } catch (fbErr) {
@@ -834,6 +847,7 @@ export default function App() {
       console.warn('API Server unreachable, attempting direct Firestore operation...', err);
       try {
         await setDoc(doc(db, "inquiries", tempInq.id), tempInq);
+        mirrorToSupabase('inquiries', tempInq);
         
         // Try incrementing metric
         try {
@@ -847,6 +861,11 @@ export default function App() {
             leads[index] = (leads[index] || 0) + 1;
             await updateDoc(metricsRef, {
               "weeklyPerformance.leads": leads
+            });
+            mirrorToSupabase('metrics', {
+              ...metrics,
+              id: 'dashboard',
+              weeklyPerformance: { ...(metrics.weeklyPerformance || {}), leads }
             });
           }
         } catch (metErr) {
@@ -892,6 +911,7 @@ export default function App() {
       console.warn('API Server unreachable, attempting direct Firestore operation...', err);
       try {
         await setDoc(doc(db, "testimonials", tempTest.id), tempTest);
+        mirrorToSupabase('testimonials', tempTest);
         addLog(`TESTIMONIAL_SUBMITTED: Testimonial from '${testData.name}' saved directly in Cloud Firestore (Pending review).`);
         fetchLiveServerData(true);
       } catch (fbErr) {
@@ -923,6 +943,7 @@ export default function App() {
       console.warn('API Server unreachable, attempting direct Firestore operation...', err);
       try {
         await setDoc(doc(db, "projects", tempProj.id), tempProj);
+        mirrorToSupabase('projects', tempProj);
         addLog(`PROJECT_SUBMITTED: Case study proposal '${projectData.name}' saved directly in Cloud Firestore.`);
         fetchLiveServerData(true);
       } catch (fbErr) {
@@ -948,6 +969,8 @@ export default function App() {
       console.warn('API Server unreachable, attempting direct Firestore operation...', err);
       try {
         await updateDoc(doc(db, "projects", id), { status: 'published' });
+        const targetProj = projects.find(p => p.id === id);
+        if (targetProj) mirrorToSupabase('projects', { ...targetProj, status: 'published' });
         addLog(`PROJECT_APPROVED: Case study '${id}' approved directly in Cloud Firestore.`);
         fetchLiveServerData(true);
       } catch (fbErr) {
@@ -1027,6 +1050,7 @@ export default function App() {
 
         // Write directly to Firestore inquiries
         await setDoc(doc(db, "inquiries", newInq.id), newInq);
+        mirrorToSupabase('inquiries', newInq);
 
         const metricsRef = doc(db, "metrics", "dashboard");
         const metricsDoc = await getDoc(metricsRef);
@@ -1044,6 +1068,12 @@ export default function App() {
             visitors,
             "weeklyPerformance.leads": leads,
             "weeklyPerformance.traffic": traffic
+          });
+          mirrorToSupabase('metrics', {
+            ...metrics,
+            id: 'dashboard',
+            visitors,
+            weeklyPerformance: { leads, traffic }
           });
           
           addLog(`SIMULATION_SUCCESS: Generated lead for '${newInq.fullName}' directly in Cloud Firestore. New hit count is ${visitors}.`);

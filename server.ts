@@ -16,13 +16,22 @@ import {
   limit 
 } from "firebase/firestore";
 import { initialProjects, initialTestimonials, initialInquiries } from "./src/initialData";
+import { SUPABASE_SCHEMA_SQL } from "./src/lib/supabaseSchemaSql";
+import {
+  SUPABASE_TABLES,
+  SupabaseTableName,
+  upsertRecordToSupabase,
+  deleteRecordFromSupabase,
+  syncAllFirestoreToSupabase,
+  uploadFileToSupabaseStorage
+} from "./src/lib/supabaseServer";
 
 dotenv.config();
 
 const app = express();
 const PORT = 3000;
 
-app.use(express.json());
+app.use(express.json({ limit: "10mb" }));
 
 // Load custom Firebase applet configuration with robust environment and default fallback
 let firebaseConfig: any;
@@ -535,6 +544,7 @@ app.post("/api/visitors/ping", async (req, res) => {
     metrics.weeklyPerformance.traffic[index] = (metrics.weeklyPerformance.traffic[index] || 0) + 1;
 
     await updateDashboardMetrics(metrics);
+    void upsertRecordToSupabase("metrics", { ...metrics, id: "dashboard" }, "dashboard");
     res.json({ success: true, visitors: metrics.visitors });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -578,6 +588,8 @@ app.post("/api/dashboard/simulate-traffic", async (req, res) => {
     metrics.weeklyPerformance.traffic[index] = (metrics.weeklyPerformance.traffic[index] || 0) + 15;
 
     await updateDashboardMetrics(metrics);
+    void upsertRecordToSupabase("inquiries", newInq, newInq.id);
+    void upsertRecordToSupabase("metrics", { ...metrics, id: "dashboard" }, "dashboard");
     res.json({ success: true, inquiry: newInq, visitors: metrics.visitors });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -621,6 +633,8 @@ app.post("/api/inquiries", async (req, res) => {
     metrics.weeklyPerformance.leads[index] = (metrics.weeklyPerformance.leads[index] || 0) + 1;
 
     await updateDashboardMetrics(metrics);
+    void upsertRecordToSupabase("inquiries", newInq, newInq.id);
+    void upsertRecordToSupabase("metrics", { ...metrics, id: "dashboard" }, "dashboard");
     res.json({ success: true, inquiry: newInq });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -631,6 +645,7 @@ app.delete("/api/inquiries/:id", async (req, res) => {
   try {
     const { id } = req.params;
     await db.collection("inquiries").doc(id).delete();
+    void deleteRecordFromSupabase("inquiries", id);
     res.json({ success: true });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -664,6 +679,7 @@ app.post("/api/projects", async (req, res) => {
     };
 
     await db.collection("projects").doc(project.id).set(project);
+    void upsertRecordToSupabase("projects", project, project.id);
     res.json({ success: true, project });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -675,6 +691,9 @@ app.put("/api/projects/:id", async (req, res) => {
     const { id } = req.params;
     const updates = req.body;
     await db.collection("projects").doc(id).set(updates, { merge: true });
+    const mergedSnap = await db.collection("projects").doc(id).get();
+    const merged = mergedSnap.exists ? { ...mergedSnap.data(), id } : { ...updates, id };
+    void upsertRecordToSupabase("projects", merged, id);
     res.json({ success: true });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -685,6 +704,7 @@ app.delete("/api/projects/:id", async (req, res) => {
   try {
     const { id } = req.params;
     await db.collection("projects").doc(id).delete();
+    void deleteRecordFromSupabase("projects", id);
     res.json({ success: true });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -727,6 +747,7 @@ app.post("/api/testimonials", async (req, res) => {
     };
 
     await db.collection("testimonials").doc(newTest.id).set(newTest);
+    void upsertRecordToSupabase("testimonials", newTest, newTest.id);
     res.json({ success: true, testimonial: newTest });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -738,6 +759,9 @@ app.put("/api/testimonials/:id", async (req, res) => {
     const { id } = req.params;
     const { status } = req.body;
     await db.collection("testimonials").doc(id).set({ status }, { merge: true });
+    const mergedSnap = await db.collection("testimonials").doc(id).get();
+    const merged = mergedSnap.exists ? { ...mergedSnap.data(), id } : { id, status };
+    void upsertRecordToSupabase("testimonials", merged, id);
     res.json({ success: true });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -765,6 +789,7 @@ app.post("/api/categories", async (req, res) => {
     const id = name.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-");
     const category = { id, name: name.trim() };
     await db.collection("categories").doc(id).set(category);
+    void upsertRecordToSupabase("categories", category, id);
     res.json({ success: true, category });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -775,6 +800,7 @@ app.delete("/api/categories/:id", async (req, res) => {
   try {
     const { id } = req.params;
     await db.collection("categories").doc(id).delete();
+    void deleteRecordFromSupabase("categories", id);
     res.json({ success: true });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -798,6 +824,7 @@ app.post("/api/quotations", async (req, res) => {
       return res.status(400).json({ error: "Quotation ID is required" });
     }
     await db.collection("quotations").doc(quotation.id).set(quotation);
+    void upsertRecordToSupabase("quotations", quotation, quotation.id);
     res.json({ success: true, quotation });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -808,9 +835,112 @@ app.delete("/api/quotations/:id", async (req, res) => {
   try {
     const { id } = req.params;
     await db.collection("quotations").doc(id).delete();
+    void deleteRecordFromSupabase("quotations", id);
     res.json({ success: true });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+// ==========================================
+// SUPABASE DATABASE TABLES & STORAGE SYNC APIS
+// ==========================================
+
+app.get("/api/supabase/schema", (req, res) => {
+  if (req.query.download === "1") {
+    res.setHeader("Content-Type", "application/sql; charset=utf-8");
+    res.setHeader("Content-Disposition", 'attachment; filename="webdot-supabase-schema.sql"');
+    return res.send(SUPABASE_SCHEMA_SQL);
+  }
+  return res.json({
+    success: true,
+    tables: SUPABASE_TABLES,
+    sql: SUPABASE_SCHEMA_SQL
+  });
+});
+
+app.post("/api/supabase/mirror", async (req, res) => {
+  try {
+    const { table, action = "upsert", record } = req.body || {};
+    if (typeof table !== "string" || !SUPABASE_TABLES.includes(table as SupabaseTableName)) {
+      return res.status(400).json({ success: false, error: "Invalid Supabase table name" });
+    }
+    if (!record || typeof record !== "object" || Array.isArray(record)) {
+      return res.status(400).json({ success: false, error: "Valid record object is required" });
+    }
+
+    const typedTable = table as SupabaseTableName;
+    if (action === "delete") {
+      const recordId = String(record.id || "").trim();
+      if (!recordId) {
+        return res.status(400).json({ success: false, error: "Record ID is required for delete" });
+      }
+      const result = await deleteRecordFromSupabase(typedTable, recordId);
+      return res.json({ success: result.ok, skipped: result.skipped, error: result.error });
+    }
+
+    const docId = record.id ? String(record.id) : undefined;
+    const result = await upsertRecordToSupabase(typedTable, record, docId);
+    return res.json({ success: result.ok, skipped: result.skipped, error: result.error });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error?.message || "Supabase mirror failed" });
+  }
+});
+
+app.post("/api/supabase/sync-all", async (req, res) => {
+  try {
+    const rawExtra = req.body?.extraRecords;
+    const safeExtra: Partial<Record<SupabaseTableName, Record<string, any>[]>> = {};
+    if (rawExtra && typeof rawExtra === "object" && !Array.isArray(rawExtra)) {
+      for (const table of SUPABASE_TABLES) {
+        if (Array.isArray(rawExtra[table])) {
+          safeExtra[table] = rawExtra[table];
+        }
+      }
+    }
+
+    const result = await syncAllFirestoreToSupabase(clientDb, safeExtra);
+    return res.json(result);
+  } catch (error: any) {
+    return res.status(500).json({
+      success: false,
+      configured: false,
+      error: error?.message || "Full Supabase sync failed"
+    });
+  }
+});
+
+app.post("/api/supabase/storage/upload", async (req, res) => {
+  try {
+    const { path: rawPath, base64Data, contentType = "image/png" } = req.body || {};
+    if (typeof rawPath !== "string" || typeof base64Data !== "string" || !base64Data.trim()) {
+      return res.status(400).json({ success: false, error: "Valid path and base64Data are required" });
+    }
+
+    const normalizedPath = rawPath.replace(/^\/+/, "").replace(/\.{2,}/g, "");
+    if (!/^[a-zA-Z0-9._/-]+$/.test(normalizedPath) || normalizedPath.length > 200) {
+      return res.status(400).json({ success: false, error: "Invalid storage file path" });
+    }
+
+    const allowedContentTypes = new Set([
+      "image/png",
+      "image/jpeg",
+      "image/jpg",
+      "image/webp",
+      "image/gif",
+      "application/pdf"
+    ]);
+    const safeContentType = allowedContentTypes.has(String(contentType).toLowerCase())
+      ? String(contentType).toLowerCase()
+      : "image/png";
+
+    const result = await uploadFileToSupabaseStorage(normalizedPath, base64Data, safeContentType);
+    if (!result.ok) {
+      return res.status(400).json({ success: false, error: result.error || "Storage upload failed" });
+    }
+    return res.json({ success: true, publicUrl: result.publicUrl });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error?.message || "Storage upload failed" });
   }
 });
 

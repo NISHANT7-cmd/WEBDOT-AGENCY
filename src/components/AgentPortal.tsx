@@ -44,6 +44,7 @@ import {
   onAuthStateChanged 
 } from 'firebase/auth';
 import { AgentProfile, AgentProject } from '../types';
+import { mirrorToSupabase } from '../utils/supabaseMirror';
 
 interface AgentPortalProps {
   onNavigateHome: () => void;
@@ -224,6 +225,7 @@ export default function AgentPortal({ onNavigateHome, categories }: AgentPortalP
       } catch (err) {
         console.warn("Could not save to firestore directly:", err);
       }
+      mirrorToSupabase('agents', newAgentProfile);
 
       // Save local session
       setCurrentAgent(newAgentProfile);
@@ -348,6 +350,7 @@ export default function AgentPortal({ onNavigateHome, categories }: AgentPortalP
     } catch (err) {
       console.warn("Could not save project directly to Firestore, using client cache:", err);
     }
+    mirrorToSupabase('agent_projects', newProject);
 
     const updated = [newProject, ...agentProjects];
     setAgentProjects(updated);
@@ -395,6 +398,7 @@ export default function AgentPortal({ onNavigateHome, categories }: AgentPortalP
     } catch (e) {
       console.warn("Firestore profile update warn:", e);
     }
+    mirrorToSupabase('agents', updatedProfile);
 
     setCurrentAgent(updatedProfile);
     localStorage.setItem('webdot_agent_session', JSON.stringify(updatedProfile));

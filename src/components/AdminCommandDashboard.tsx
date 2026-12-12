@@ -6,9 +6,11 @@ import {
   Layers, RefreshCw, Star, Ban, Mail, Check, Terminal, ExternalLink, ShieldAlert,
   DollarSign, Clock, Globe, Cpu, Wand2, Activity, FileText, Download, Edit3, X, Sparkle, Percent,
   ShieldCheck, CheckCircle2, XCircle, Send, Wallet, Users, Copy, Search, Filter, CreditCard, Shield,
-  UserX, UserCheck, Phone, Server
+  UserX, UserCheck, Phone, Server, Database
 } from 'lucide-react';
 import { generateQuotationPDF, formatUiCurrency } from '../utils/quotationPdf';
+import { mirrorToSupabase } from '../utils/supabaseMirror';
+import { SUPABASE_SCHEMA_SQL } from '../lib/supabaseSchemaSql';
 import { 
   Project, 
   Testimonial, 
@@ -131,6 +133,19 @@ export default function AdminCommandDashboard({
   const [employeeRoleFilter, setEmployeeRoleFilter] = useState<string>('all');
   const [employeeStatusFilter, setEmployeeStatusFilter] = useState<string>('all');
   const [copiedUpiId, setCopiedUpiId] = useState<string | null>(null);
+
+  // Supabase Database Sync States
+  const [isSyncingSupabase, setIsSyncingSupabase] = useState(false);
+  const [copiedSchemaSql, setCopiedSchemaSql] = useState(false);
+  const [supabaseSyncResult, setSupabaseSyncResult] = useState<{
+    success?: boolean;
+    configured?: boolean;
+    needsSchemaSetup?: boolean;
+    totalSynced?: number;
+    syncedCounts?: Record<string, number>;
+    errors?: Record<string, string>;
+    error?: string;
+  } | null>(null);
 
   // Modals for Registered Employee Management
   const [showAddEmployeeModal, setShowAddEmployeeModal] = useState(false);
@@ -306,6 +321,7 @@ export default function AdminCommandDashboard({
         merged = defaultSeedEmployees;
         for (const emp of defaultSeedEmployees) {
           await setDoc(doc(db, 'employees', emp.id), emp).catch(() => {});
+          mirrorToSupabase('employees', emp);
         }
       }
 
@@ -470,6 +486,7 @@ export default function AdminCommandDashboard({
 
     try {
       await setDoc(doc(db, 'employees', newId), profile);
+      mirrorToSupabase('employees', profile);
       setAdminEmployees(prev => {
         const next = [profile, ...prev];
         localStorage.setItem('webdot_registered_employees', JSON.stringify(next));
@@ -501,6 +518,7 @@ export default function AdminCommandDashboard({
 
     try {
       await setDoc(doc(db, 'employees', editingEmployee.id), editingEmployee, { merge: true });
+      mirrorToSupabase('employees', editingEmployee);
       setAdminEmployees(prev => {
         const next = prev.map(emp => emp.id === editingEmployee.id ? editingEmployee : emp);
         localStorage.setItem('webdot_registered_employees', JSON.stringify(next));
@@ -519,6 +537,7 @@ export default function AdminCommandDashboard({
     const newStatus: 'active' | 'suspended' = emp.status === 'active' ? 'suspended' : 'active';
     try {
       await updateDoc(doc(db, 'employees', emp.id), { status: newStatus }).catch(() => {});
+      mirrorToSupabase('employees', { ...emp, status: newStatus });
       setAdminEmployees(prev => prev.map(e => e.id === emp.id ? { ...e, status: newStatus } : e));
       onAddLog(`EMPLOYEE_STATUS_CHANGED: ${emp.name} set to '${newStatus.toUpperCase()}'.`);
     } catch (err: any) {
@@ -544,6 +563,11 @@ export default function AdminCommandDashboard({
         walletBalance: newBal,
         lifetimeEarnings: newLifetime
       }).catch(() => {});
+      mirrorToSupabase('employees', {
+        ...walletEmployee,
+        walletBalance: newBal,
+        lifetimeEarnings: newLifetime
+      });
 
       setAdminEmployees(prev => prev.map(e => e.id === walletEmployee.id ? {
         ...e,
@@ -566,6 +590,7 @@ export default function AdminCommandDashboard({
 
     try {
       await deleteDoc(doc(db, 'employees', empId)).catch(() => {});
+      mirrorToSupabase('employees', { id: empId }, 'delete');
       setAdminEmployees(prev => prev.filter(e => e.id !== empId));
       onAddLog(`EMPLOYEE_DELETED: Employee record ${empId} (${name}) removed from database.`);
     } catch (err: any) {
@@ -593,8 +618,10 @@ export default function AdminCommandDashboard({
   const handleApproveDeal = async (deal: SalesDeal) => {
     try {
       // 1. Update deal status
+      const approvedAt = new Date().toISOString();
       const dealRef = doc(db, 'sales_deals', deal.id);
-      await updateDoc(dealRef, { status: 'Approved', approvedAt: new Date().toISOString() }).catch(() => {});
+      await updateDoc(dealRef, { status: 'Approved', approvedAt }).catch(() => {});
+      mirrorToSupabase('sales_deals', { ...deal, status: 'Approved', approvedAt });
 
       // 2. Automatically create project
       const projId = `PRJ-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -636,6 +663,7 @@ export default function AdminCommandDashboard({
       };
 
       await setDoc(doc(db, 'employee_projects', projId), newProj).catch(() => {});
+      mirrorToSupabase('employee_projects', newProj);
 
       setAdminDeals(prev => prev.map(d => d.id === deal.id ? { ...d, status: 'Approved' } : d));
       setAdminProjects(prev => [newProj, ...prev]);
@@ -653,6 +681,10 @@ export default function AdminCommandDashboard({
 
     try {
       await updateDoc(doc(db, 'sales_deals', dealId), { status: 'Rejected', rejectionReason: reason }).catch(() => {});
+      const targetDeal = adminDeals.find(d => d.id === dealId);
+      if (targetDeal) {
+        mirrorToSupabase('sales_deals', { ...targetDeal, status: 'Rejected', rejectionReason: reason });
+      }
       setAdminDeals(prev => prev.map(d => d.id === dealId ? { ...d, status: 'Rejected', rejectionReason: reason } : d));
       onAddLog(`DEAL_REJECTED: Deal ${dealId} rejected by Admin. Reason: ${reason}`);
     } catch (e) {}
@@ -669,13 +701,24 @@ export default function AdminCommandDashboard({
     };
 
     const prog = phaseProgMap[newPhase];
+    const lastUpdated = new Date().toISOString();
 
     try {
       await updateDoc(doc(db, 'employee_projects', projId), {
         phase: newPhase,
         progressPercentage: prog,
-        lastUpdated: new Date().toISOString()
+        lastUpdated
       }).catch(() => {});
+
+      const targetProj = adminProjects.find(p => p.id === projId);
+      if (targetProj) {
+        mirrorToSupabase('employee_projects', {
+          ...targetProj,
+          phase: newPhase,
+          progressPercentage: prog,
+          lastUpdated
+        });
+      }
 
       setAdminProjects(prev => prev.map(p => {
         if (p.id === projId) {
@@ -683,7 +726,7 @@ export default function AdminCommandDashboard({
             ...p,
             phase: newPhase,
             progressPercentage: prog,
-            lastUpdated: new Date().toISOString()
+            lastUpdated
           };
         }
         return p;
@@ -696,10 +739,114 @@ export default function AdminCommandDashboard({
   // Handle Admin Approve Withdrawal Payout
   const handleApproveWithdrawal = async (wId: string) => {
     try {
-      await updateDoc(doc(db, 'employee_withdrawals', wId), { status: 'Paid', processedAt: new Date().toISOString() }).catch(() => {});
+      const processedAt = new Date().toISOString();
+      await updateDoc(doc(db, 'employee_withdrawals', wId), { status: 'Paid', processedAt }).catch(() => {});
+      const targetW = adminWithdrawals.find(w => w.id === wId);
+      if (targetW) {
+        mirrorToSupabase('employee_withdrawals', { ...targetW, status: 'Paid', processedAt });
+      }
       setAdminWithdrawals(prev => prev.map(w => w.id === wId ? { ...w, status: 'Paid' } : w));
       onAddLog(`WITHDRAWAL_PAID: Payout ${wId} marked as Paid by Admin.`);
     } catch (e) {}
+  };
+
+  // Full existing database sync to Supabase
+  const handleSyncAllToSupabase = async () => {
+    setIsSyncingSupabase(true);
+    setSupabaseSyncResult(null);
+
+    try {
+      // Collect local fallback records across localStorage and state so even offline-created items get saved
+      const localDeals: SalesDeal[] = [...adminDeals];
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith('webdot_emp_deals_')) {
+            const list: SalesDeal[] = JSON.parse(localStorage.getItem(key) || '[]');
+            for (const d of list) {
+              if (d?.id && !localDeals.some(existing => existing.id === d.id)) {
+                localDeals.push(d);
+              }
+            }
+          }
+        }
+      } catch {}
+
+      let localAgents: any[] = [];
+      try {
+        const savedAgent = localStorage.getItem('webdot_agent_session');
+        if (savedAgent) localAgents = [JSON.parse(savedAgent)];
+      } catch {}
+
+      let localAgentProjects: any[] = [];
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith('webdot_agent_projects_')) {
+            const list = JSON.parse(localStorage.getItem(key) || '[]');
+            if (Array.isArray(list)) localAgentProjects.push(...list);
+          }
+        }
+      } catch {}
+
+      const extraRecords = {
+        projects,
+        testimonials,
+        inquiries,
+        categories: categories.map(cat => ({
+          id: cat.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-'),
+          name: cat
+        })),
+        quotations,
+        employees: adminEmployees,
+        sales_deals: localDeals,
+        employee_projects: adminProjects,
+        employee_withdrawals: adminWithdrawals,
+        agents: localAgents,
+        agent_projects: localAgentProjects
+      };
+
+      const res = await fetch('/api/supabase/sync-all', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ extraRecords })
+      });
+      const data = await res.json();
+      setSupabaseSyncResult(data);
+      if (data.success) {
+        onAddLog(`SUPABASE_SYNC_COMPLETE: Synced ${data.totalSynced || 0} records across all 14 Supabase tables.`);
+      } else {
+        onAddLog(`SUPABASE_SYNC_NOTICE: ${data.error || 'One or more tables require SQL schema setup.'}`);
+      }
+    } catch (err: any) {
+      setSupabaseSyncResult({
+        success: false,
+        configured: false,
+        error: err?.message || 'Could not reach Supabase sync endpoint.'
+      });
+    } finally {
+      setIsSyncingSupabase(false);
+    }
+  };
+
+  const handleCopySupabaseSchema = async () => {
+    try {
+      await navigator.clipboard.writeText(SUPABASE_SCHEMA_SQL);
+      setCopiedSchemaSql(true);
+      setTimeout(() => setCopiedSchemaSql(false), 2500);
+    } catch {}
+  };
+
+  const handleDownloadSupabaseSchema = () => {
+    const blob = new Blob([SUPABASE_SCHEMA_SQL], { type: 'application/sql;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'webdot-supabase-schema.sql';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   };
 
   // Quotation Portal states
@@ -2110,6 +2257,104 @@ export default function AdminCommandDashboard({
 
           </div>
 
+        </div>
+
+        {/* SUPABASE DATABASE TABLES & FULL BACKUP SYNC */}
+        <div className="glass-card p-6 md:p-8 rounded-3xl space-y-5 border border-emerald-500/20 bg-emerald-950/10">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-white/10 pb-5">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Database className="w-5 h-5 text-emerald-400" />
+                <h3 className="font-display text-lg font-bold text-on-surface">
+                  Supabase Database Tables & Backup Sync
+                </h3>
+              </div>
+              <p className="text-xs text-on-surface-variant max-w-2xl">
+                Save all existing agency records across all 14 database tables (projects, testimonials, inquiries, metrics, categories, quotations, employees, deals, delivery phases, payouts, agents, notifications, and logs) into your connected Supabase database.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleCopySupabaseSchema}
+                className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-mono font-bold text-on-surface flex items-center gap-2 cursor-pointer"
+              >
+                {copiedSchemaSql ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-primary" />}
+                <span>{copiedSchemaSql ? 'SQL Copied' : 'Copy schema.sql'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDownloadSupabaseSchema}
+                className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-mono font-bold text-on-surface flex items-center gap-2 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-secondary" />
+                <span>Download schema.sql</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSyncAllToSupabase}
+                disabled={isSyncingSupabase}
+                className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:brightness-110 text-black font-extrabold text-xs flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-500/20 disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingSupabase ? 'animate-spin' : ''}`} />
+                <span>{isSyncingSupabase ? 'Saving Database...' : 'Save Existing Database to Supabase'}</span>
+              </button>
+            </div>
+          </div>
+
+          {supabaseSyncResult && (
+            <div className="space-y-4">
+              {supabaseSyncResult.error && !supabaseSyncResult.syncedCounts && (
+                <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs space-y-1">
+                  <div className="font-bold">Action Needed on Server Environment</div>
+                  <p>{supabaseSyncResult.error}</p>
+                </div>
+              )}
+
+              {supabaseSyncResult.needsSchemaSetup && (
+                <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs space-y-1">
+                  <div className="font-bold">Run SQL Schema in Supabase First</div>
+                  <p>
+                    Click <strong>Copy schema.sql</strong> above, paste it into your Supabase Dashboard &rarr; SQL Editor, click <strong>Run</strong>, and then click <strong>Save Existing Database to Supabase</strong> again.
+                  </p>
+                </div>
+              )}
+
+              {supabaseSyncResult.syncedCounts && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between text-xs font-mono">
+                    <span className={supabaseSyncResult.success ? 'text-emerald-400 font-bold' : 'text-amber-300 font-bold'}>
+                      {supabaseSyncResult.success
+                        ? `All 14 tables synced (${supabaseSyncResult.totalSynced || 0} total records saved)`
+                        : `Partial sync completed (${supabaseSyncResult.totalSynced || 0} records saved)`}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+                    {Object.entries(supabaseSyncResult.syncedCounts).map(([tableName, count]) => {
+                      const err = supabaseSyncResult.errors?.[tableName];
+                      return (
+                        <div
+                          key={tableName}
+                          className={`p-3 rounded-xl border text-xs font-mono ${
+                            err
+                              ? 'bg-red-500/10 border-red-500/30 text-red-300'
+                              : 'bg-[#050811] border-white/10 text-on-surface'
+                          }`}
+                          title={err || `${tableName}: ${count} records synced`}
+                        >
+                          <div className="text-[10px] text-on-surface-variant truncate">{tableName}</div>
+                          <div className="font-bold text-sm mt-0.5">{err ? 'Error' : count}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* INTERACTIVE CONSOLE TERMINAL MODULE */}

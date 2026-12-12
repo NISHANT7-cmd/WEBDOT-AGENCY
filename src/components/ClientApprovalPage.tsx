@@ -29,6 +29,7 @@ import {
 } from 'firebase/firestore';
 import { SalesDeal, Quotation } from '../types';
 import { generateQuotationPDF, formatUiCurrency } from '../utils/quotationPdf';
+import { mirrorToSupabase } from '../utils/supabaseMirror';
 
 interface ClientApprovalPageProps {
   dealId: string;
@@ -202,22 +203,35 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
         const nextQuotes = localQuotes.map((q) => (q.id === deal.quotationId ? { ...q, status: 'accepted' as const } : q));
         localStorage.setItem('webdot_quotations', JSON.stringify(nextQuotes));
       } catch {}
+      const quoteToMirror = quotation
+        ? { ...quotation, status: 'accepted' as const }
+        : {
+            id: deal.quotationId,
+            clientName: deal.clientName,
+            clientCompany: deal.companyName,
+            clientEmail: deal.email,
+            projectName: `${deal.projectType} - ${deal.companyName}`,
+            status: 'accepted'
+          };
+      mirrorToSupabase('quotations', quoteToMirror);
     }
 
+    const notifObj = {
+      id: `NOTIF-${Date.now()}`,
+      employeeId: deal.employeeId,
+      title: `Client Approved Deal ${deal.srNumber}`,
+      message: `${clientSignature.trim()} approved "${deal.companyName}". Deal moved to Admin Command Center!`,
+      type: 'deal',
+      read: false,
+      timestamp: approvedAt
+    };
     try {
-      const notifId = `NOTIF-${Date.now()}`;
-      await setDoc(doc(db, 'notifications', notifId), {
-        id: notifId,
-        employeeId: deal.employeeId,
-        title: `Client Approved Deal ${deal.srNumber}`,
-        message: `${clientSignature.trim()} approved "${deal.companyName}". Deal moved to Admin Command Center!`,
-        type: 'deal',
-        read: false,
-        timestamp: approvedAt
-      });
+      await setDoc(doc(db, 'notifications', notifObj.id), notifObj);
     } catch {}
+    mirrorToSupabase('notifications', notifObj);
 
     const updatedDeal: SalesDeal = { ...deal, ...updates };
+    mirrorToSupabase('sales_deals', updatedDeal);
     updateLocalDealCache(updatedDeal);
     setDeal(updatedDeal);
     setActionDone('approved');
@@ -251,6 +265,7 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
     } catch {}
 
     const updatedDeal: SalesDeal = { ...deal, ...updates };
+    mirrorToSupabase('sales_deals', updatedDeal);
     updateLocalDealCache(updatedDeal);
     setDeal(updatedDeal);
     setActionDone('declined');

@@ -93,6 +93,7 @@ import {
   PaymentMilestone
 } from '../types';
 import { generateQuotationPDF, formatUiCurrency } from '../utils/quotationPdf';
+import { mirrorToSupabase } from '../utils/supabaseMirror';
 
 interface EmployeePortalProps {
   onNavigateHome: () => void;
@@ -436,6 +437,7 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
       } catch (e) {
         console.warn("Firestore direct write notice:", e);
       }
+      mirrorToSupabase('employees', newEmployee);
 
       // Update local storage cache of all registered employees for instant Command Portal sync
       try {
@@ -699,6 +701,7 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
     } catch (err) {
       console.warn('Firestore quotation save warning:', err);
     }
+    mirrorToSupabase('quotations', newQuotation);
 
     try {
       const existing: Quotation[] = JSON.parse(localStorage.getItem('webdot_quotations') || '[]');
@@ -724,6 +727,7 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
     try {
       await deleteDoc(doc(db, 'quotations', id));
     } catch {}
+    mirrorToSupabase('quotations', { id }, 'delete');
     try {
       const existing: Quotation[] = JSON.parse(localStorage.getItem('webdot_quotations') || '[]');
       localStorage.setItem('webdot_quotations', JSON.stringify(existing.filter(q => q.id !== id)));
@@ -820,6 +824,7 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
     } catch (err) {
       console.warn("Could not write directly to Firestore, saving locally:", err);
     }
+    mirrorToSupabase('sales_deals', newDeal);
 
     if (selectedQuotationId) {
       try {
@@ -828,6 +833,10 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
           status: 'sent'
         });
       } catch {}
+      const linkedQ = myQuotations.find(q => q.id === selectedQuotationId);
+      if (linkedQ) {
+        mirrorToSupabase('quotations', { ...linkedQ, linkedDealId: dealId, status: 'sent' });
+      }
     }
 
     const updatedDeals = [newDeal, ...myDeals];
@@ -893,6 +902,7 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
     try {
       await addDoc(collection(db, 'employee_withdrawals'), newRequest);
     } catch (e) {}
+    mirrorToSupabase('employee_withdrawals', newRequest);
 
     const updatedW = [newRequest, ...withdrawals];
     setWithdrawals(updatedW);
@@ -910,6 +920,38 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
   // Simulated Payment Proof Selector
   const handleSelectSampleProof = (sampleUrl: string) => {
     setPaymentScreenshot(sampleUrl);
+  };
+
+  // Upload Payment Receipt to Supabase Storage (with data URL fallback)
+  const handleUploadPaymentProofFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !currentEmployee) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) return;
+      setPaymentScreenshot(dataUrl);
+      try {
+        const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const uploadPath = `payment-proofs/${currentEmployee.id}/${Date.now()}-${cleanName}`;
+        const res = await fetch('/api/supabase/storage/upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            path: uploadPath,
+            base64Data: dataUrl,
+            contentType: file.type || 'image/png'
+          })
+        });
+        const data = await res.json();
+        if (data?.success && data?.publicUrl) {
+          setPaymentScreenshot(data.publicUrl);
+        }
+      } catch {
+        // Keep base64 preview fallback if server/storage unavailable
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   // Calculated KPI Metrics
@@ -2912,7 +2954,16 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
                           <div className="text-xs font-semibold text-white">Upload Payment Receipt / Screenshot</div>
                           <p className="text-[10px] text-on-surface-variant mt-0.5">Drag & drop image file or select preset verification proof</p>
                           
-                          <div className="flex justify-center gap-2 mt-3">
+                          <div className="flex flex-wrap justify-center gap-2 mt-3">
+                            <label className="text-[10px] font-mono px-3 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30 transition-all cursor-pointer">
+                              Upload Receipt Image
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={handleUploadPaymentProofFile}
+                                className="hidden"
+                              />
+                            </label>
                             <button
                               type="button"
                               onClick={() => handleSelectSampleProof("https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?w=600&auto=format&fit=crop&q=80")}
