@@ -6,9 +6,9 @@ import {
   Layers, RefreshCw, Star, Ban, Mail, Check, Terminal, ExternalLink, ShieldAlert,
   DollarSign, Clock, Globe, Cpu, Wand2, Activity, FileText, Download, Edit3, X, Sparkle, Percent,
   ShieldCheck, CheckCircle2, XCircle, Send, Wallet, Users, Copy, Search, Filter, CreditCard, Shield,
-  UserX, UserCheck, Phone
+  UserX, UserCheck, Phone, Server
 } from 'lucide-react';
-import { jsPDF } from 'jspdf';
+import { generateQuotationPDF, formatUiCurrency } from '../utils/quotationPdf';
 import { 
   Project, 
   Testimonial, 
@@ -391,17 +391,40 @@ export default function AdminCommandDashboard({
       console.warn("Could not attach employees onSnapshot:", e);
     }
 
+    // 1b. Subscribe to real-time Firestore sales_deals updates so client approvals move to Command Center immediately
+    let unsubscribeDeals = () => {};
+    try {
+      unsubscribeDeals = onSnapshot(collection(db, 'sales_deals'), (snapshot) => {
+        const fetchedDeals: SalesDeal[] = [];
+        snapshot.forEach((docSnap) => {
+          fetchedDeals.push({ id: docSnap.id, ...docSnap.data() } as SalesDeal);
+        });
+        fetchedDeals.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        setAdminDeals(fetchedDeals);
+      }, (err) => {
+        console.warn("Real-time sales_deals snapshot listener notice:", err);
+      });
+    } catch (e) {
+      console.warn("Could not attach sales_deals onSnapshot:", e);
+    }
+
     // 2. Listen to custom window update events & cross-tab storage changes
     const handleEmployeeUpdateEvent = () => {
       fetchAdminEmployees();
     };
+    const handleDealUpdateEvent = () => {
+      fetchAdminDealsData();
+    };
 
     window.addEventListener('employee_updated', handleEmployeeUpdateEvent);
+    window.addEventListener('deal_updated', handleDealUpdateEvent);
     window.addEventListener('storage', handleEmployeeUpdateEvent);
 
     return () => {
       unsubscribeEmployees();
+      unsubscribeDeals();
       window.removeEventListener('employee_updated', handleEmployeeUpdateEvent);
+      window.removeEventListener('deal_updated', handleDealUpdateEvent);
       window.removeEventListener('storage', handleEmployeeUpdateEvent);
     };
   }, []);
@@ -712,6 +735,12 @@ export default function AdminCommandDashboard({
   ]);
   const [quoteNotes, setQuoteNotes] = useState('');
   const [quoteStatus, setQuoteStatus] = useState<'draft' | 'sent' | 'accepted' | 'expired'>('draft');
+  const [quoteCurrency, setQuoteCurrency] = useState<'USD' | 'INR'>('USD');
+  const [quoteYearlyHostingFee, setQuoteYearlyHostingFee] = useState<number>(240);
+  const [quoteYearlyHostingLabel, setQuoteYearlyHostingLabel] = useState('Annual Cloud Hosting, SSL & Website Continuation Fee');
+  const [quoteYearlyHostingNotes, setQuoteYearlyHostingNotes] = useState(
+    'Website design & development is a one-time payment. Yearly hosting & server maintenance charges apply annually after launch to keep the website live and running.'
+  );
 
   const totalQuoteAmount = quoteItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
 
@@ -736,6 +765,7 @@ export default function AdminCommandDashboard({
     expiry.setDate(expiry.getDate() + 30);
     setQuoteValidUntil(expiry.toISOString().split('T')[0]);
 
+    setQuoteCurrency('USD');
     setQuoteItems([
       { description: 'UX/UI High-Fidelity Interactive Wireframing & Prototyping', amount: 3500 },
       { description: 'Responsive Frontend Interface Development (React + Tailwind CSS)', amount: 4800 },
@@ -754,6 +784,11 @@ export default function AdminCommandDashboard({
     ]);
     setQuoteNotes('');
     setQuoteStatus('draft');
+    setQuoteYearlyHostingFee(240);
+    setQuoteYearlyHostingLabel('Annual Cloud Hosting, SSL & Website Continuation Fee');
+    setQuoteYearlyHostingNotes(
+      'Website design & development is a one-time payment. Yearly hosting & server maintenance charges apply annually after launch to keep the website live and running.'
+    );
   };
 
   const handleLoadQuotationForEdit = (q: Quotation) => {
@@ -765,11 +800,18 @@ export default function AdminCommandDashboard({
     setQuoteProjectName(q.projectName);
     setQuoteDate(q.date);
     setQuoteValidUntil(q.validUntil);
+    setQuoteCurrency(q.currency || 'USD');
     setQuoteItems(q.items);
     setQuoteMilestones(q.paymentMilestones);
     setQuoteTerms(q.terms);
     setQuoteNotes(q.notes || '');
     setQuoteStatus(q.status);
+    setQuoteYearlyHostingFee(q.yearlyHostingFee ?? (q.currency === 'INR' ? 4999 : 240));
+    setQuoteYearlyHostingLabel(q.yearlyHostingLabel || 'Annual Cloud Hosting, SSL & Website Continuation Fee');
+    setQuoteYearlyHostingNotes(
+      q.yearlyHostingNotes ||
+      'Website design & development is a one-time payment. Yearly hosting & server maintenance charges apply annually after launch to keep the website live and running.'
+    );
   };
 
   const handleFormSubmitQuotation = async (e: React.FormEvent) => {
@@ -791,6 +833,7 @@ export default function AdminCommandDashboard({
       projectName: quoteProjectName,
       date: quoteDate,
       validUntil: quoteValidUntil,
+      currency: quoteCurrency,
       items: quoteItems,
       paymentMilestones: quoteMilestones.map(m => ({
         ...m,
@@ -798,6 +841,9 @@ export default function AdminCommandDashboard({
       })),
       terms: quoteTerms,
       totalAmount: totalQuoteAmount,
+      yearlyHostingFee: Number(quoteYearlyHostingFee) || 0,
+      yearlyHostingLabel: quoteYearlyHostingLabel,
+      yearlyHostingNotes: quoteYearlyHostingNotes,
       notes: quoteNotes,
       status: quoteStatus
     };
@@ -810,234 +856,7 @@ export default function AdminCommandDashboard({
 
   const handleDownloadQuotationPDF = (quotation: Quotation) => {
     try {
-      const doc = new jsPDF({
-        orientation: 'portrait',
-        unit: 'mm',
-        format: 'a4'
-      });
-
-      // Color Palette
-      const primaryColor = [11, 22, 44]; // Deep Slate Blue (#0b162c)
-      const accentColor = [59, 130, 246];  // WebDot Cyan/Blue (#3b82f6)
-      const textColor = [51, 65, 85];     // Charcoal (#334155)
-      const lightBg = [248, 250, 252];    // Cool light gray (#f8fafc)
-
-      // Page 1 Setup
-      let y = 20;
-
-      // Header Logo Box
-      doc.setFillColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.rect(15, y, 45, 12, 'F');
-      
-      doc.setTextColor(255, 255, 255);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(14);
-      doc.text('WEBDOT', 20, y + 8);
-
-      // Agency Info
-      doc.setTextColor(100, 116, 139);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8);
-      doc.text('WEBDOT CREATIVE AGENCY', 150, y + 4);
-      doc.text('hello@webdot.agency', 150, y + 8);
-      doc.text('https://webdot.agency', 150, y + 12);
-
-      y += 24;
-
-      // Title "QUOTATION"
-      doc.setFillColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.rect(15, y, 180, 1, 'F');
-      
-      y += 8;
-      doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(20);
-      doc.text('PROJECT QUOTATION', 15, y);
-
-      y += 10;
-
-      // Meta info grid (Left: Quote Metadata, Right: Client Metadata)
-      // Box backgrounds
-      doc.setFillColor(lightBg[0], lightBg[1], lightBg[2]);
-      doc.rect(15, y, 85, 36, 'F');
-      doc.rect(110, y, 85, 36, 'F');
-
-      doc.setFontSize(9);
-      // Left: Quote details
-      doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.setFont('helvetica', 'bold');
-      doc.text('QUOTATION DETAILS', 20, y + 6);
-      
-      doc.setFont('helvetica', 'normal');
-      doc.setTextColor(textColor[0], textColor[1], textColor[2]);
-      doc.text(`Quotation ID: ${quotation.id}`, 20, y + 13);
-      doc.text(`Date Issued: ${quotation.date}`, 20, y + 20);
-      doc.text(`Valid Until: ${quotation.validUntil}`, 20, y + 27);
-
-      // Right: Client details
-      doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.setFont('helvetica', 'bold');
-      doc.text('PREPARED FOR CLIENT', 115, y + 6);
-      
-      doc.setFont('helvetica', 'normal');
-      doc.setTextColor(textColor[0], textColor[1], textColor[2]);
-      doc.text(`Client Name: ${quotation.clientName}`, 115, y + 13);
-      doc.text(`Company: ${quotation.clientCompany}`, 115, y + 20);
-      doc.text(`Email: ${quotation.clientEmail}`, 115, y + 27);
-
-      y += 46;
-
-      // Project Title
-      doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(12);
-      doc.text(`Project Target: ${quotation.projectName}`, 15, y);
-
-      y += 8;
-
-      // Items Table Header
-      doc.setFillColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.rect(15, y, 180, 8, 'F');
-      
-      doc.setTextColor(255, 255, 255);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9);
-      doc.text('SCOPE DESCRIPTION', 20, y + 5.5);
-      doc.text('ESTIMATED COST (USD)', 150, y + 5.5);
-
-      y += 8;
-
-      // Items list
-      doc.setFont('helvetica', 'normal');
-      doc.setTextColor(textColor[0], textColor[1], textColor[2]);
-      
-      quotation.items.forEach((item, index) => {
-        // Alternating fill
-        if (index % 2 === 1) {
-          doc.setFillColor(lightBg[0], lightBg[1], lightBg[2]);
-          doc.rect(15, y, 180, 8, 'F');
-        }
-        doc.text(item.description, 20, y + 5.5);
-        doc.text(`$${item.amount.toLocaleString()}`, 150, y + 5.5);
-        y += 8;
-      });
-
-      // Table bottom border line
-      doc.setFillColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.rect(15, y, 180, 0.5, 'F');
-
-      y += 8;
-
-      // Total Summary Panel
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(11);
-      doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('TOTAL PROJECT BUDGET', 90, y);
-      doc.setFontSize(12);
-      doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text(`$${quotation.totalAmount.toLocaleString()}`, 150, y);
-
-      y += 12;
-
-      // Payment Schedule
-      doc.setFontSize(11);
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('PAYMENT MILESTONES & SCHEDULE', 15, y);
-      
-      y += 6;
-      doc.setFillColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.rect(15, y, 30, 0.8, 'F');
-      
-      y += 8;
-
-      quotation.paymentMilestones.forEach((milestone) => {
-        // Check page height space
-        if (y > 260) {
-          doc.addPage();
-          y = 20;
-        }
-        
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9.5);
-        doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-        doc.text(`${milestone.label} (${milestone.percentage}%)`, 15, y);
-        
-        doc.setFont('helvetica', 'bold');
-        doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-        doc.text(`$${milestone.amount.toLocaleString()}`, 150, y);
-        
-        y += 5;
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8.5);
-        doc.setTextColor(textColor[0], textColor[1], textColor[2]);
-        
-        // Wrap text for long description
-        const lines = doc.splitTextToSize(milestone.description, 170);
-        doc.text(lines, 15, y);
-        
-        y += (lines.length * 4) + 6;
-      });
-
-      // Terms and Conditions Section (Page break if space is tight)
-      if (y > 200) {
-        doc.addPage();
-        y = 20;
-      } else {
-        y += 8;
-      }
-
-      doc.setFontSize(11);
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('TERMS & CONDITIONS', 15, y);
-      
-      y += 6;
-      doc.setFillColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.rect(15, y, 30, 0.8, 'F');
-      
-      y += 8;
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8);
-      doc.setTextColor(textColor[0], textColor[1], textColor[2]);
-
-      quotation.terms.forEach((term) => {
-        if (y > 275) {
-          doc.addPage();
-          y = 20;
-        }
-        const lines = doc.splitTextToSize(term, 175);
-        doc.text(lines, 15, y);
-        y += (lines.length * 4.5) + 2;
-      });
-
-      // Notes if exists
-      if (quotation.notes && quotation.notes.trim()) {
-        if (y > 230) {
-          doc.addPage();
-          y = 20;
-        } else {
-          y += 8;
-        }
-
-        doc.setFontSize(10);
-        doc.setFont('helvetica', 'bold');
-        doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-        doc.text('ADDITIONAL PROJECT NOTES', 15, y);
-        
-        y += 5;
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8);
-        doc.setTextColor(textColor[0], textColor[1], textColor[2]);
-        
-        const lines = doc.splitTextToSize(quotation.notes, 175);
-        doc.text(lines, 15, y);
-      }
-
-      // Save the PDF
-      const filename = `Quotation_${quotation.clientName.replace(/\s+/g, '_')}_${quotation.id}.pdf`;
-      doc.save(filename);
+      generateQuotationPDF(quotation);
       onAddLog(`PDF_GENERATED: Downloaded quotation PDF for '${quotation.clientName}'.`);
     } catch (pdfErr) {
       console.error("Failed to generate PDF:", pdfErr);
@@ -2390,12 +2209,20 @@ export default function AdminCommandDashboard({
           {adminDeals.filter(d => d.status === 'Waiting For Admin Approval').length === 0 ? (
             <div className="glass-card p-8 rounded-2xl text-center space-y-2 bg-surface-container-low border border-white/5">
               <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto" />
-              <p className="text-sm font-semibold text-on-surface">No Pending Deals Requiring Verification</p>
-              <p className="text-xs text-on-surface-variant">All submitted sales deals have been reviewed and processed.</p>
+              <p className="text-sm font-semibold text-on-surface">No Client-Approved Deals Requiring Verification</p>
+              <p className="text-xs text-on-surface-variant">Deals created by employees appear here automatically once the respected client approves via their shareable link.</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-6">
-              {adminDeals.filter(d => d.status === 'Waiting For Admin Approval').map((deal) => (
+              {adminDeals.filter(d => d.status === 'Waiting For Admin Approval').map((deal) => {
+                const phoneVal = deal.phone || (deal as any).clientPhone || 'N/A';
+                const emailVal = deal.email || (deal as any).clientEmail || 'N/A';
+                const waVal = deal.whatsapp || (deal as any).clientWhatsapp || phoneVal;
+                const payMethod = deal.paymentMethod || (deal as any).paymentMode || 'UPI';
+                const proofUrl = deal.paymentScreenshot || (deal as any).screenshotProofUrl || '';
+                const totalVal = deal.totalProjectValue ?? (deal as any).totalValue ?? 0;
+
+                return (
                 <motion.div
                   key={deal.id}
                   initial={{ opacity: 0, y: 10 }}
@@ -2404,23 +2231,36 @@ export default function AdminCommandDashboard({
                 >
                   <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-white/10 pb-4">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="px-2.5 py-1 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/30 font-mono text-xs font-bold">
                           {deal.srNumber}
                         </span>
+                        {deal.clientApproved && (
+                          <span className="px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-mono text-[10px] font-bold flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3" /> Client Approved {deal.clientApprovedBy ? `(${deal.clientApprovedBy})` : ''}
+                          </span>
+                        )}
+                        {deal.quotationId && (
+                          <span className="px-2.5 py-1 rounded-full bg-primary/15 text-primary border border-primary/30 font-mono text-[10px] font-bold">
+                            Quote: {deal.quotationId}
+                          </span>
+                        )}
                         <h4 className="font-display text-lg font-bold text-on-surface">
                           {deal.companyName} ({deal.clientName})
                         </h4>
                       </div>
                       <p className="text-xs text-on-surface-variant mt-1 font-mono">
                         Agent: <span className="text-primary font-bold">{deal.employeeName} ({deal.employeeCode})</span> &bull; Submitted: {new Date(deal.createdAt).toLocaleDateString()}
+                        {deal.clientApprovedAt && (
+                          <> &bull; <span className="text-emerald-400">Client Signed: {new Date(deal.clientApprovedAt).toLocaleString()}</span></>
+                        )}
                       </p>
                     </div>
 
                     <div className="flex items-center gap-3">
                       <button
                         onClick={() => handleRejectDeal(deal.id)}
-                        className="px-4 py-2 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 text-xs font-bold flex items-center gap-1.5 transition-all"
+                        className="px-4 py-2 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
                       >
                         <XCircle className="w-4 h-4" /> Reject Deal
                       </button>
@@ -2438,31 +2278,34 @@ export default function AdminCommandDashboard({
                   <div className="grid grid-cols-1 md:grid-cols-4 gap-4 bg-background/50 p-4 rounded-2xl border border-white/5 text-xs">
                     <div>
                       <span className="text-2xs font-mono text-on-surface-variant uppercase block">Contact Details</span>
-                      <p className="font-semibold text-on-surface mt-0.5">{deal.clientPhone}</p>
-                      <p className="text-on-surface-variant font-mono">{deal.clientEmail}</p>
-                      <p className="text-emerald-400 font-mono">WA: {deal.clientWhatsapp}</p>
+                      <p className="font-semibold text-on-surface mt-0.5">{phoneVal}</p>
+                      <p className="text-on-surface-variant font-mono">{emailVal}</p>
+                      <p className="text-emerald-400 font-mono">WA: {waVal}</p>
                     </div>
 
                     <div>
                       <span className="text-2xs font-mono text-on-surface-variant uppercase block">Scope & Category</span>
                       <p className="font-semibold text-on-surface mt-0.5">{deal.projectType}</p>
                       <p className="text-on-surface-variant">Vertical: {deal.businessType}</p>
+                      {deal.yearlyHostingFee ? (
+                        <p className="text-blue-400 font-mono text-[11px] mt-1">Yearly Hosting: ₹{Number(deal.yearlyHostingFee).toLocaleString()}/yr</p>
+                      ) : null}
                     </div>
 
                     <div>
                       <span className="text-2xs font-mono text-on-surface-variant uppercase block">Commercial Breakdown</span>
-                      <p className="text-on-surface-variant line-through">₹{(deal.totalValue ?? deal.totalProjectValue ?? 0).toLocaleString()}</p>
-                      <p className="font-bold text-emerald-400">Final: ₹{(deal.finalAmount ?? 0).toLocaleString()} ({deal.discountPercent ?? 0}% Off)</p>
+                      <p className="text-on-surface-variant line-through">₹{(totalVal ?? 0).toLocaleString()}</p>
+                      <p className="font-bold text-emerald-400">Final: ₹{(deal.finalAmount ?? 0).toLocaleString()} (Disc: ₹{(deal.discount ?? 0).toLocaleString()})</p>
                       <p className="text-amber-400 font-mono font-bold mt-1">40% Advance Paid: ₹{(deal.advanceReceived ?? 0).toLocaleString()}</p>
                     </div>
 
                     <div>
                       <span className="text-2xs font-mono text-on-surface-variant uppercase block">Payment Verification Proof</span>
-                      <p className="font-semibold text-on-surface mt-0.5">Mode: <span className="uppercase text-primary">{deal.paymentMode}</span></p>
+                      <p className="font-semibold text-on-surface mt-0.5">Mode: <span className="uppercase text-primary">{payMethod}</span></p>
                       <p className="text-xs font-mono text-emerald-300 font-bold">UTR: {deal.transactionId}</p>
-                      {deal.screenshotProofUrl && (
+                      {proofUrl && (
                         <a 
-                          href={deal.screenshotProofUrl} 
+                          href={proofUrl} 
                           target="_blank" 
                           rel="noreferrer"
                           className="inline-flex items-center gap-1 text-2xs text-secondary hover:underline font-mono font-bold mt-1"
@@ -2473,7 +2316,8 @@ export default function AdminCommandDashboard({
                     </div>
                   </div>
                 </motion.div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -3031,9 +2875,19 @@ export default function AdminCommandDashboard({
                         </td>
                       </tr>
                     ) : (
-                      quotations.map((q) => (
+                      quotations.map((q) => {
+                        const qCurr: 'USD' | 'INR' = q.currency || 'USD';
+                        const qHosting = q.yearlyHostingFee ?? (qCurr === 'INR' ? 4999 : 240);
+                        return (
                         <tr key={q.id} className="hover:bg-white/[0.02] transition-colors">
-                          <td className="p-4 pl-6 font-mono font-semibold text-primary">{q.id}</td>
+                          <td className="p-4 pl-6 font-mono font-semibold text-primary">
+                            <div>{q.id}</div>
+                            {q.createdByEmployeeName && (
+                              <div className="text-[9px] text-secondary font-normal mt-0.5">
+                                By {q.createdByEmployeeName} ({q.createdByEmployeeCode || 'Agent'})
+                              </div>
+                            )}
+                          </td>
                           <td className="p-4">
                             <div className="font-semibold text-on-surface">{q.clientName}</div>
                             <div className="text-[10px] text-on-surface-variant font-mono">{q.clientCompany || 'Independent'}</div>
@@ -3042,7 +2896,12 @@ export default function AdminCommandDashboard({
                             <div className="font-semibold text-on-surface">{q.projectName}</div>
                           </td>
                           <td className="p-4 font-mono text-on-surface-variant">{q.validUntil}</td>
-                          <td className="p-4 font-mono font-bold text-secondary">${(q.totalAmount ?? 0).toLocaleString()}</td>
+                          <td className="p-4 font-mono">
+                            <div className="font-bold text-secondary">{formatUiCurrency(q.totalAmount ?? 0, qCurr)} <span className="text-[9px] text-on-surface-variant font-normal">one-time</span></div>
+                            <div className="text-[10px] text-emerald-400 font-semibold mt-0.5">
+                              + {formatUiCurrency(qHosting, qCurr)}/yr hosting
+                            </div>
+                          </td>
                           <td className="p-4">
                             <span className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold uppercase ${
                               q.status === 'accepted' ? 'bg-primary/25 text-primary border border-primary/20' :
@@ -3084,7 +2943,8 @@ export default function AdminCommandDashboard({
                             </div>
                           </td>
                         </tr>
-                      ))
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -3172,7 +3032,24 @@ export default function AdminCommandDashboard({
                   />
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="space-y-1">
+                    <label className="text-2xs font-mono text-on-surface-variant uppercase tracking-wider font-bold">Currency</label>
+                    <select
+                      value={quoteCurrency}
+                      onChange={(e) => {
+                        const next = e.target.value as 'USD' | 'INR';
+                        setQuoteCurrency(next);
+                        if (!editingQuotationId) {
+                          setQuoteYearlyHostingFee(next === 'INR' ? 4999 : 240);
+                        }
+                      }}
+                      className="w-full bg-[#050811] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-on-surface focus:border-primary focus:outline-none transition-all"
+                    >
+                      <option value="USD">USD ($)</option>
+                      <option value="INR">INR (₹)</option>
+                    </select>
+                  </div>
                   <div className="space-y-1">
                     <label className="text-2xs font-mono text-on-surface-variant uppercase tracking-wider font-bold">Issue Date</label>
                     <input
@@ -3230,7 +3107,7 @@ export default function AdminCommandDashboard({
                           className="flex-1 bg-[#050811] border border-white/10 rounded-xl px-3.5 py-2 text-xs text-on-surface focus:border-primary focus:outline-none transition-all"
                         />
                         <div className="flex items-center gap-1 bg-[#050811] border border-white/10 rounded-xl px-3 py-2 w-32 shrink-0">
-                          <span className="text-xs text-on-surface-variant font-mono">$</span>
+                          <span className="text-xs text-on-surface-variant font-mono">{quoteCurrency === 'INR' ? '₹' : '$'}</span>
                           <input
                             type="number"
                             required
@@ -3333,8 +3210,8 @@ export default function AdminCommandDashboard({
                             />
                             <span className="text-xs text-on-surface-variant font-mono">%</span>
                           </div>
-                          <span className="text-xs font-mono font-bold text-secondary w-20 text-right shrink-0">
-                            ${(m.amount ?? 0).toLocaleString()}
+                          <span className="text-xs font-mono font-bold text-secondary w-24 text-right shrink-0">
+                            {formatUiCurrency(m.amount ?? 0, quoteCurrency)}
                           </span>
                           {quoteMilestones.length > 1 && (
                             <button
@@ -3427,6 +3304,56 @@ export default function AdminCommandDashboard({
                   />
                 </div>
 
+                {/* Yearly Website Hosting & Continuation Fees (Recurring Annual at end of PDF) */}
+                <div className="space-y-3 pt-4 border-t border-white/5 bg-blue-500/5 p-4 rounded-2xl border border-blue-500/20">
+                  <div className="flex items-center justify-between">
+                    <div className="text-xs font-mono text-blue-300 font-bold uppercase tracking-wider flex items-center gap-1.5">
+                      <Server className="w-4 h-4 text-blue-400" />
+                      Yearly Website Continuation & Hosting Fees (Recurring)
+                    </div>
+                    <span className="text-[10px] font-mono text-blue-300 bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20">
+                      Appended at end of PDF
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-on-surface-variant">
+                    Development cost above is a one-time fee. Specify the recurring annual hosting charge needed to keep the website live.
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="md:col-span-2 space-y-1">
+                      <label className="text-2xs font-mono text-on-surface-variant uppercase tracking-wider font-bold">Hosting Plan Label</label>
+                      <input
+                        type="text"
+                        value={quoteYearlyHostingLabel}
+                        onChange={(e) => setQuoteYearlyHostingLabel(e.target.value)}
+                        placeholder="Annual Cloud Hosting, SSL & Website Continuation Fee"
+                        className="w-full bg-[#050811] border border-white/10 rounded-xl px-3.5 py-2 text-xs text-on-surface focus:border-primary focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-2xs font-mono text-on-surface-variant uppercase tracking-wider font-bold">Yearly Fee ({quoteCurrency === 'INR' ? '₹' : '$'} / yr)</label>
+                      <div className="flex items-center gap-1 bg-[#050811] border border-white/10 rounded-xl px-3 py-2">
+                        <span className="text-xs text-on-surface-variant font-mono">{quoteCurrency === 'INR' ? '₹' : '$'}</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={quoteYearlyHostingFee}
+                          onChange={(e) => setQuoteYearlyHostingFee(parseInt(e.target.value) || 0)}
+                          className="w-full bg-transparent border-none outline-none text-xs text-on-surface font-mono p-0 focus:ring-0"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-2xs font-mono text-on-surface-variant uppercase tracking-wider font-bold">Yearly Continuation Explanation</label>
+                    <textarea
+                      rows={2}
+                      value={quoteYearlyHostingNotes}
+                      onChange={(e) => setQuoteYearlyHostingNotes(e.target.value)}
+                      className="w-full bg-[#050811] border border-white/10 rounded-xl px-3.5 py-2 text-xs text-on-surface resize-none focus:outline-none focus:border-primary"
+                    />
+                  </div>
+                </div>
+
                 {/* Submit Actions */}
                 <div className="flex gap-4 pt-4 border-t border-white/5">
                   <button
@@ -3501,20 +3428,23 @@ export default function AdminCommandDashboard({
                 {/* Table scope */}
                 <div className="space-y-2">
                   <div className="bg-slate-900 text-white text-[8px] font-bold p-1.5 rounded flex justify-between tracking-wide">
-                    <span>SCOPE DESCRIPTION</span>
-                    <span className="pr-2">ESTIMATED COST (USD)</span>
+                    <span>SCOPE DESCRIPTION (ONE-TIME DEV)</span>
+                    <span className="pr-2">ESTIMATED COST ({quoteCurrency})</span>
                   </div>
                   <div className="divide-y divide-slate-100 text-[9px]">
                     {quoteItems.map((item, idx) => (
                       <div key={idx} className="py-2 flex justify-between items-center text-slate-700">
                         <span className="line-clamp-1 pr-4">{item.description}</span>
-                        <span className="font-mono font-semibold text-slate-900">${(Number(item.amount) || 0).toLocaleString()}</span>
+                        <span className="font-mono font-semibold text-slate-900">{formatUiCurrency(Number(item.amount) || 0, quoteCurrency)}</span>
                       </div>
                     ))}
                   </div>
                   <div className="border-t border-slate-300 pt-2 flex justify-between items-center">
-                    <span className="font-bold text-slate-900 text-[10px]">TOTAL BUDGET</span>
-                    <span className="font-mono font-bold text-blue-600 text-[11px]">${(totalQuoteAmount ?? 0).toLocaleString()}</span>
+                    <div>
+                      <span className="font-bold text-slate-900 text-[10px] block">TOTAL ONE-TIME DEVELOPMENT BUDGET</span>
+                      <span className="text-[7px] text-slate-500 italic">One-time payment for design, development & launch</span>
+                    </div>
+                    <span className="font-mono font-bold text-blue-600 text-[11px]">{formatUiCurrency(totalQuoteAmount ?? 0, quoteCurrency)}</span>
                   </div>
                 </div>
 
@@ -3528,7 +3458,7 @@ export default function AdminCommandDashboard({
                         <div key={idx} className="bg-slate-50 p-2 rounded border border-slate-100 space-y-0.5">
                           <div className="flex justify-between items-center text-slate-900 font-bold">
                             <span>{milestone.label || `Milestone Phase ${idx + 1}`} ({milestone.percentage}%)</span>
-                            <span className="font-mono text-blue-600 text-[9px]">${(calculatedAmt ?? 0).toLocaleString()}</span>
+                            <span className="font-mono text-blue-600 text-[9px]">{formatUiCurrency(calculatedAmt ?? 0, quoteCurrency)}</span>
                           </div>
                           <p className="text-slate-500 leading-normal text-[7.5px] italic">{milestone.description || 'Milestone clearance conditions details...'}</p>
                         </div>
@@ -3550,6 +3480,22 @@ export default function AdminCommandDashboard({
                   </div>
                 </div>
 
+                {/* Yearly Hosting Continuation Box (End of PDF) */}
+                <div className="bg-blue-50 border border-blue-200 border-l-4 border-l-blue-600 rounded-lg p-3 space-y-1.5">
+                  <div className="text-[8.5px] font-black text-slate-900 uppercase tracking-wide">
+                    YEARLY WEBSITE CONTINUATION & HOSTING FEES (RECURRING ANNUAL)
+                  </div>
+                  <p className="text-[7.5px] text-slate-600 leading-normal">
+                    {quoteYearlyHostingNotes}
+                  </p>
+                  <div className="flex items-center justify-between pt-1 border-t border-blue-200/70">
+                    <span className="text-[8px] font-bold text-slate-800">{quoteYearlyHostingLabel}</span>
+                    <span className="text-[9.5px] font-mono font-bold text-emerald-700">
+                      {formatUiCurrency(quoteYearlyHostingFee || 0, quoteCurrency)} / Year
+                    </span>
+                  </div>
+                </div>
+
                 {/* Download trigger */}
                 <div className="pt-2 border-t border-slate-100">
                   <button
@@ -3563,6 +3509,7 @@ export default function AdminCommandDashboard({
                         projectName: quoteProjectName || 'Modern Web Application Platform',
                         date: quoteDate,
                         validUntil: quoteValidUntil,
+                        currency: quoteCurrency,
                         items: quoteItems,
                         paymentMilestones: quoteMilestones.map(m => ({
                           ...m,
@@ -3570,6 +3517,9 @@ export default function AdminCommandDashboard({
                         })),
                         terms: quoteTerms,
                         totalAmount: totalQuoteAmount,
+                        yearlyHostingFee: Number(quoteYearlyHostingFee) || 0,
+                        yearlyHostingLabel: quoteYearlyHostingLabel,
+                        yearlyHostingNotes: quoteYearlyHostingNotes,
                         notes: quoteNotes,
                         status: quoteStatus
                       };

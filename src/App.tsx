@@ -3,6 +3,7 @@ import Navbar from './components/Navbar';
 import LandingPage from './components/LandingPage';
 import AdminCommandDashboard from './components/AdminCommandDashboard';
 import EmployeePortal from './components/EmployeePortal';
+import ClientApprovalPage from './components/ClientApprovalPage';
 import CaseStudyModal from './components/CaseStudyModal';
 import { Project, Testimonial, Inquiry, StatItem, Quotation } from './types';
 import { 
@@ -36,6 +37,7 @@ const getLocalStorage = <T,>(key: string, fallback: T): T => {
 
 export default function App() {
   const [currentView, setCurrentView] = useState<'website' | 'command' | 'agent'>('website');
+  const [clientApprovalParams, setClientApprovalParams] = useState<{ dealId: string; token?: string } | null>(null);
   
   // Admin Mode States
   const [isAdmin, setIsAdmin] = useState<boolean>(() => {
@@ -83,6 +85,15 @@ export default function App() {
       const search = window.location.search.toLowerCase();
       const hash = window.location.hash.toLowerCase();
       const searchParams = new URLSearchParams(window.location.search);
+
+      const approveDealId = searchParams.get('approveDeal');
+      if (approveDealId) {
+        setClientApprovalParams({
+          dealId: approveDealId,
+          token: searchParams.get('token') || undefined
+        });
+        return;
+      }
 
       const hasAgentRoute =
         path.includes('/employee') ||
@@ -500,7 +511,19 @@ export default function App() {
       fetchLiveServerData(true);
     }, 5000);
 
-    return () => clearInterval(pollingInterval);
+    const handleQuoteSync = () => {
+      try {
+        const storedQ = localStorage.getItem('webdot_quotations');
+        if (storedQ) setQuotations(JSON.parse(storedQ));
+      } catch {}
+      fetchLiveServerData(true);
+    };
+    window.addEventListener('quotation_updated', handleQuoteSync);
+
+    return () => {
+      clearInterval(pollingInterval);
+      window.removeEventListener('quotation_updated', handleQuoteSync);
+    };
   }, [fetchLiveServerData]);
   
   // Dialog modal states
@@ -1053,6 +1076,22 @@ export default function App() {
       setConsultForm({ name: '', email: '', date: '', notes: '' });
     }, 2500);
   };
+
+  if (clientApprovalParams) {
+    return (
+      <ClientApprovalPage
+        dealId={clientApprovalParams.dealId}
+        token={clientApprovalParams.token}
+        onReturnHome={() => {
+          setClientApprovalParams(null);
+          try {
+            window.history.replaceState({}, document.title, window.location.origin + '/');
+          } catch {}
+          setCurrentView('website');
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background text-on-surface flex flex-col font-sans">

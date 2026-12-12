@@ -50,7 +50,13 @@ import {
   Menu,
   X,
   ChevronDown,
-  Sparkles
+  Sparkles,
+  Share2,
+  Link2,
+  Server,
+  Trash2,
+  Edit3,
+  Sparkle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { db, auth } from '../lib/firebase';
@@ -63,7 +69,9 @@ import {
   query, 
   where,
   addDoc,
-  updateDoc
+  updateDoc,
+  deleteDoc,
+  onSnapshot
 } from 'firebase/firestore';
 import { 
   createUserWithEmailAndPassword, 
@@ -79,8 +87,12 @@ import {
   EmployeeNotification,
   ProjectServiceType,
   ProjectLifecyclePhase,
-  EmployeeRole
+  EmployeeRole,
+  Quotation,
+  QuotationItem,
+  PaymentMilestone
 } from '../types';
+import { generateQuotationPDF, formatUiCurrency } from '../utils/quotationPdf';
 
 interface EmployeePortalProps {
   onNavigateHome: () => void;
@@ -119,7 +131,7 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
 
   // Active Tab & Nav State
   const [activeTab, setActiveTab] = useState<
-    'dashboard' | 'create_deal' | 'my_deals' | 'project_tracker' | 'wallet' | 'profile' | 'leaderboard' | 'docs' | 'notifications'
+    'dashboard' | 'quotations' | 'create_deal' | 'my_deals' | 'project_tracker' | 'wallet' | 'profile' | 'leaderboard' | 'docs' | 'notifications'
   >('dashboard');
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const [showNotifPopover, setShowNotifPopover] = useState(false);
@@ -127,9 +139,48 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
   // Real-time Data Collections
   const [myDeals, setMyDeals] = useState<SalesDeal[]>([]);
   const [myProjects, setMyProjects] = useState<EmployeeProject[]>([]);
+  const [myQuotations, setMyQuotations] = useState<Quotation[]>([]);
   const [withdrawals, setWithdrawals] = useState<EmployeeWithdrawal[]>([]);
   const [notifications, setNotifications] = useState<EmployeeNotification[]>([]);
   const [copiedUpi, setCopiedUpi] = useState(false);
+
+  // Quotation Builder State for Employee Portal
+  const [showQuoteBuilder, setShowQuoteBuilder] = useState(false);
+  const [editingQuoteId, setEditingQuoteId] = useState<string | null>(null);
+  const [quoteClientName, setQuoteClientName] = useState('');
+  const [quoteClientCompany, setQuoteClientCompany] = useState('');
+  const [quoteClientEmail, setQuoteClientEmail] = useState('');
+  const [quoteProjectName, setQuoteProjectName] = useState('');
+  const [quoteDate, setQuoteDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [quoteValidUntil, setQuoteValidUntil] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 30);
+    return d.toISOString().split('T')[0];
+  });
+  const [quoteCurrency, setQuoteCurrency] = useState<'USD' | 'INR'>('INR');
+  const [quoteItems, setQuoteItems] = useState<QuotationItem[]>([
+    { description: 'Custom UI/UX Design & Responsive Website Architecture (One-Time)', amount: 25000 },
+    { description: 'Frontend + Backend Integration, Contact Forms & SEO Setup (One-Time)', amount: 30000 }
+  ]);
+  const [quoteMilestones, setQuoteMilestones] = useState<PaymentMilestone[]>([
+    { label: 'Advance Commencement Retainer', percentage: 40, amount: 22000, description: 'Due upon quotation acceptance to initiate design & development.' },
+    { label: 'Beta Review Milestone', percentage: 30, amount: 16500, description: 'Due upon staging preview & functional sign-off.' },
+    { label: 'Final Launch & Handover', percentage: 30, amount: 16500, description: 'Due prior to live production deployment.' }
+  ]);
+  const [quoteTerms, setQuoteTerms] = useState<string[]>([
+    'Website development charges cover one-time design, engineering, and deployment.',
+    'Project kickoff begins after clearance of the initial 40% advance retainer.',
+    'Annual hosting & domain continuation fees apply yearly to keep the website live and maintained.'
+  ]);
+  const [quoteNotes, setQuoteNotes] = useState('');
+  const [quoteStatus, setQuoteStatus] = useState<'draft' | 'sent' | 'accepted' | 'expired'>('sent');
+  const [quoteYearlyHostingFee, setQuoteYearlyHostingFee] = useState<number>(4999);
+  const [quoteYearlyHostingLabel, setQuoteYearlyHostingLabel] = useState('Annual Cloud Hosting, SSL & Website Continuation Fee');
+  const [quoteYearlyHostingNotes, setQuoteYearlyHostingNotes] = useState(
+    'Website design & development is a one-time payment. Yearly hosting & server maintenance charges apply annually after launch to keep the website live and running.'
+  );
+  const [quoteErrorMsg, setQuoteErrorMsg] = useState('');
+  const [quoteSuccessMsg, setQuoteSuccessMsg] = useState('');
 
   // Filters & Search
   const [searchTerm, setSearchTerm] = useState('');
@@ -137,6 +188,8 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
 
   // Create Deal Form State
   const [srNumber, setSrNumber] = useState(`SR-${Math.floor(1000 + Math.random() * 9000)}`);
+  const [selectedQuotationId, setSelectedQuotationId] = useState('');
+  const [yearlyHostingFee, setYearlyHostingFee] = useState<number | ''>(4999);
   const [clientName, setClientName] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [businessType, setBusinessType] = useState('');
@@ -162,7 +215,10 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
   const [logoProvided, setLogoProvided] = useState<boolean>(true);
 
   const [isSubmittingDeal, setIsSubmittingDeal] = useState(false);
+  const [dealErrorMsg, setDealErrorMsg] = useState('');
   const [dealSuccessMsg, setDealSuccessMsg] = useState('');
+  const [createdDealShareInfo, setCreatedDealShareInfo] = useState<{ deal: SalesDeal; url: string } | null>(null);
+  const [copiedDealId, setCopiedDealId] = useState<string | null>(null);
 
   // Withdrawal Request Modal State
   const [showWithdrawModal, setShowWithdrawModal] = useState(false);
@@ -196,14 +252,50 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
     return () => unsubscribe();
   }, []);
 
-  // Fetch employee deals, projects & wallet when logged in
+  // Fetch employee deals, projects, quotations & wallet when logged in + live listeners
   useEffect(() => {
-    if (currentEmployee) {
-      fetchEmployeeData(currentEmployee.id);
-      setWithdrawUpi(currentEmployee.upiId || '');
-      setWithdrawBank(currentEmployee.bankDetails || '');
-    }
-  }, [currentEmployee]);
+    if (!currentEmployee) return;
+    const empId = currentEmployee.id;
+    fetchEmployeeData(empId);
+    setWithdrawUpi(currentEmployee.upiId || '');
+    setWithdrawBank(currentEmployee.bankDetails || '');
+
+    // Real-time deals listener so client approval updates appear immediately
+    const dealsQuery = query(collection(db, 'sales_deals'), where('employeeId', '==', empId));
+    const unsubDeals = onSnapshot(dealsQuery, (snap) => {
+      const liveDeals: SalesDeal[] = [];
+      snap.forEach((d) => liveDeals.push({ ...(d.data() as SalesDeal), id: d.id }));
+      liveDeals.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      setMyDeals(liveDeals);
+      try {
+        localStorage.setItem(`webdot_emp_deals_${empId}`, JSON.stringify(liveDeals));
+      } catch {}
+    }, (err) => {
+      console.warn('Live deals listener fallback:', err);
+    });
+
+    // Real-time quotations listener
+    const quotesQuery = query(collection(db, 'quotations'), where('createdByEmployeeId', '==', empId));
+    const unsubQuotes = onSnapshot(quotesQuery, (snap) => {
+      const liveQuotes: Quotation[] = [];
+      snap.forEach((qDoc) => liveQuotes.push({ ...(qDoc.data() as Quotation), id: qDoc.id }));
+      liveQuotes.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+      setMyQuotations(liveQuotes);
+    }, (err) => {
+      console.warn('Live quotations listener fallback:', err);
+    });
+
+    const handleSyncEvents = () => fetchEmployeeData(empId);
+    window.addEventListener('deal_updated', handleSyncEvents);
+    window.addEventListener('quotation_updated', handleSyncEvents);
+
+    return () => {
+      unsubDeals();
+      unsubQuotes();
+      window.removeEventListener('deal_updated', handleSyncEvents);
+      window.removeEventListener('quotation_updated', handleSyncEvents);
+    };
+  }, [currentEmployee?.id]);
 
   const fetchEmployeeData = async (empId: string) => {
     try {
@@ -223,7 +315,7 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
       const dealsQuery = query(collection(db, 'sales_deals'), where('employeeId', '==', empId));
       const dealsSnap = await getDocs(dealsQuery);
       const fetchedDeals: SalesDeal[] = [];
-      dealsSnap.forEach((d) => fetchedDeals.push({ id: d.id, ...d.data() } as SalesDeal));
+      dealsSnap.forEach((d) => fetchedDeals.push({ ...(d.data() as SalesDeal), id: d.id }));
       fetchedDeals.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
       setMyDeals(fetchedDeals);
 
@@ -243,6 +335,21 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
       fetchedW.sort((a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime());
       setWithdrawals(fetchedW);
 
+      // 4. Quotations
+      try {
+        const qQuery = query(collection(db, 'quotations'), where('createdByEmployeeId', '==', empId));
+        const qSnap = await getDocs(qQuery);
+        const fetchedQ: Quotation[] = [];
+        qSnap.forEach((qd) => fetchedQ.push({ ...(qd.data() as Quotation), id: qd.id }));
+        fetchedQ.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        setMyQuotations(fetchedQ);
+      } catch (qErr) {
+        try {
+          const localQ: Quotation[] = JSON.parse(localStorage.getItem('webdot_quotations') || '[]');
+          setMyQuotations(localQ.filter(q => q.createdByEmployeeId === empId));
+        } catch {}
+      }
+
       // Save Local Cache
       localStorage.setItem(`webdot_emp_deals_${empId}`, JSON.stringify(fetchedDeals));
       localStorage.setItem(`webdot_emp_projs_${empId}`, JSON.stringify(fetchedProjects));
@@ -253,6 +360,8 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
         if (dCache) setMyDeals(JSON.parse(dCache));
         const pCache = localStorage.getItem(`webdot_emp_projs_${empId}`);
         if (pCache) setMyProjects(JSON.parse(pCache));
+        const localQ: Quotation[] = JSON.parse(localStorage.getItem('webdot_quotations') || '[]');
+        setMyQuotations(localQ.filter(q => q.createdByEmployeeId === empId));
       } catch {}
     }
   };
@@ -452,44 +561,227 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
     localStorage.removeItem('webdot_employee_session');
   };
 
-  // Submit New Sales Deal
+  const getApprovalUrl = (deal: SalesDeal) => {
+    const token = deal.clientApprovalToken || '';
+    return `${window.location.origin}/?approveDeal=${encodeURIComponent(deal.id)}&token=${encodeURIComponent(token)}`;
+  };
+
+  const getWhatsAppShareUrl = (deal: SalesDeal) => {
+    const approvalUrl = getApprovalUrl(deal);
+    const hostingText = deal.yearlyHostingFee
+      ? `\nYearly Website Continuation & Hosting Fee: ₹${Number(deal.yearlyHostingFee).toLocaleString()}/year`
+      : '';
+    const msg = `Hello ${deal.clientName},\n\nThank you for choosing WEBDot Agency for *${deal.companyName}* (${deal.projectType}).\n\nOne-Time Development Value: ₹${(deal.finalAmount ?? 0).toLocaleString()}${hostingText}\n40% Advance Logged: ₹${(deal.advanceReceived ?? 0).toLocaleString()}\n\nPlease review and approve your project agreement using this official link:\n${approvalUrl}`;
+    const cleanPhone = (deal.whatsapp || deal.phone || '').replace(/[^\d]/g, '');
+    return cleanPhone
+      ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  };
+
+  const handleCopyApprovalLink = async (deal: SalesDeal) => {
+    const url = getApprovalUrl(deal);
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {}
+    setCopiedDealId(deal.id);
+    setTimeout(() => setCopiedDealId(null), 2500);
+  };
+
+  // Quotation Management Handlers
+  const totalQuoteAmount = quoteItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+
+  const resetQuotationForm = () => {
+    setShowQuoteBuilder(false);
+    setEditingQuoteId(null);
+    setQuoteErrorMsg('');
+    setQuoteClientName('');
+    setQuoteClientCompany('');
+    setQuoteClientEmail('');
+    setQuoteProjectName('');
+    setQuoteDate(new Date().toISOString().split('T')[0]);
+    const exp = new Date();
+    exp.setDate(exp.getDate() + 30);
+    setQuoteValidUntil(exp.toISOString().split('T')[0]);
+    setQuoteCurrency('INR');
+    setQuoteItems([
+      { description: 'Custom UI/UX Design & Responsive Website Architecture (One-Time)', amount: 25000 },
+      { description: 'Frontend + Backend Integration, Contact Forms & SEO Setup (One-Time)', amount: 30000 }
+    ]);
+    setQuoteMilestones([
+      { label: 'Advance Commencement Retainer', percentage: 40, amount: 22000, description: 'Due upon quotation acceptance to initiate design & development.' },
+      { label: 'Beta Review Milestone', percentage: 30, amount: 16500, description: 'Due upon staging preview & functional sign-off.' },
+      { label: 'Final Launch & Handover', percentage: 30, amount: 16500, description: 'Due prior to live production deployment.' }
+    ]);
+    setQuoteTerms([
+      'Website development charges cover one-time design, engineering, and deployment.',
+      'Project kickoff begins after clearance of the initial 40% advance retainer.',
+      'Annual hosting & domain continuation fees apply yearly to keep the website live and maintained.'
+    ]);
+    setQuoteNotes('');
+    setQuoteStatus('sent');
+    setQuoteYearlyHostingFee(4999);
+    setQuoteYearlyHostingLabel('Annual Cloud Hosting, SSL & Website Continuation Fee');
+    setQuoteYearlyHostingNotes(
+      'Website design & development is a one-time payment. Yearly hosting & server maintenance charges apply annually after launch to keep the website live and running.'
+    );
+  };
+
+  const handleEditQuotation = (q: Quotation) => {
+    setShowQuoteBuilder(true);
+    setEditingQuoteId(q.id);
+    setQuoteErrorMsg('');
+    setQuoteClientName(q.clientName);
+    setQuoteClientCompany(q.clientCompany);
+    setQuoteClientEmail(q.clientEmail);
+    setQuoteProjectName(q.projectName);
+    setQuoteDate(q.date);
+    setQuoteValidUntil(q.validUntil);
+    setQuoteCurrency(q.currency || 'INR');
+    setQuoteItems(q.items || []);
+    setQuoteMilestones(q.paymentMilestones || []);
+    setQuoteTerms(q.terms || []);
+    setQuoteNotes(q.notes || '');
+    setQuoteStatus(q.status || 'sent');
+    setQuoteYearlyHostingFee(q.yearlyHostingFee ?? ((q.currency || 'INR') === 'INR' ? 4999 : 240));
+    setQuoteYearlyHostingLabel(q.yearlyHostingLabel || 'Annual Cloud Hosting, SSL & Website Continuation Fee');
+    setQuoteYearlyHostingNotes(
+      q.yearlyHostingNotes ||
+      'Website design & development is a one-time payment. Yearly hosting & server maintenance charges apply annually after launch to keep the website live and running.'
+    );
+  };
+
+  const handleSaveQuotation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentEmployee) return;
+    setQuoteErrorMsg('');
+    setQuoteSuccessMsg('');
+
+    if (!quoteClientName.trim() || !quoteProjectName.trim()) {
+      setQuoteErrorMsg('Client contact name and project target name are required.');
+      return;
+    }
+
+    const totalPct = quoteMilestones.reduce((s, m) => s + (Number(m.percentage) || 0), 0);
+    if (totalPct !== 100) {
+      setQuoteErrorMsg(`Milestone percentages must add up to 100%. Current total: ${totalPct}%`);
+      return;
+    }
+
+    const qId = editingQuoteId || `QT-${Math.floor(100000 + Math.random() * 900000)}`;
+    const newQuotation: Quotation = {
+      id: qId,
+      clientName: quoteClientName.trim(),
+      clientCompany: quoteClientCompany.trim() || 'Independent',
+      clientEmail: quoteClientEmail.trim(),
+      projectName: quoteProjectName.trim(),
+      date: quoteDate,
+      validUntil: quoteValidUntil,
+      currency: quoteCurrency,
+      items: quoteItems,
+      paymentMilestones: quoteMilestones.map(m => ({
+        ...m,
+        amount: Math.round((totalQuoteAmount * (Number(m.percentage) || 0)) / 100)
+      })),
+      terms: quoteTerms,
+      totalAmount: totalQuoteAmount,
+      yearlyHostingFee: Number(quoteYearlyHostingFee) || 0,
+      yearlyHostingLabel: quoteYearlyHostingLabel.trim(),
+      yearlyHostingNotes: quoteYearlyHostingNotes.trim(),
+      notes: quoteNotes,
+      status: quoteStatus,
+      createdByEmployeeId: currentEmployee.id,
+      createdByEmployeeName: currentEmployee.name,
+      createdByEmployeeCode: currentEmployee.employeeCode
+    };
+
+    try {
+      await setDoc(doc(db, 'quotations', qId), newQuotation);
+    } catch (err) {
+      console.warn('Firestore quotation save warning:', err);
+    }
+
+    try {
+      const existing: Quotation[] = JSON.parse(localStorage.getItem('webdot_quotations') || '[]');
+      const idx = existing.findIndex(item => item.id === qId);
+      if (idx >= 0) {
+        existing[idx] = newQuotation;
+      } else {
+        existing.unshift(newQuotation);
+      }
+      localStorage.setItem('webdot_quotations', JSON.stringify(existing));
+    } catch {}
+
+    setMyQuotations(prev => {
+      const exists = prev.some(q => q.id === qId);
+      return exists ? prev.map(q => (q.id === qId ? newQuotation : q)) : [newQuotation, ...prev];
+    });
+    window.dispatchEvent(new Event('quotation_updated'));
+    setQuoteSuccessMsg(`Quotation ${qId} saved! You can download the PDF or convert it into a client deal.`);
+    resetQuotationForm();
+  };
+
+  const handleDeleteQuotation = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'quotations', id));
+    } catch {}
+    try {
+      const existing: Quotation[] = JSON.parse(localStorage.getItem('webdot_quotations') || '[]');
+      localStorage.setItem('webdot_quotations', JSON.stringify(existing.filter(q => q.id !== id)));
+    } catch {}
+    setMyQuotations(prev => prev.filter(q => q.id !== id));
+    window.dispatchEvent(new Event('quotation_updated'));
+  };
+
+  const handleUseQuotationForDeal = (q: Quotation) => {
+    setSelectedQuotationId(q.id);
+    setClientName(q.clientName || '');
+    setCompanyName(q.clientCompany || '');
+    setEmail(q.clientEmail || '');
+    setTotalProjectValue(q.totalAmount || '');
+    setYearlyHostingFee(q.yearlyHostingFee ?? 4999);
+    setAdvanceReceived(Math.round((q.totalAmount || 0) * 0.4));
+    setPaymentNotes(`Linked to Commercial Quotation ${q.id} (${q.projectName})`);
+    setCreatedDealShareInfo(null);
+    setDealSuccessMsg('');
+    setDealErrorMsg('');
+    setActiveTab('create_deal');
+  };
+
+  // Submit New Sales Deal (Enters Pending Client Approval until client approves via shareable link)
   const handleSubmitDeal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentEmployee) return;
 
     setDealSuccessMsg('');
+    setDealErrorMsg('');
+    setCreatedDealShareInfo(null);
 
     const finalVal = Number(totalProjectValue) - Number(discount || 0);
-    const minAdvanceNeeded = finalVal * 0.4;
 
     if (!srNumber.trim() || !clientName.trim() || !companyName.trim() || !phone.trim() || !totalProjectValue) {
-      alert('Please complete all required fields (SR Number, Client Name, Company, Phone, Total Value).');
+      setDealErrorMsg('Please complete all required fields (SR Number, Client Name, Company, Phone, Total Value).');
       return;
     }
 
-    if (Number(advanceReceived) < minAdvanceNeeded) {
-      const confirmProceed = window.confirm(
-        `Notice: 40% Advance for this deal is ₹${(minAdvanceNeeded ?? 0).toLocaleString()}. Entered advance is ₹${Number(advanceReceived || 0).toLocaleString()}. Do you wish to submit for Admin review?`
-      );
-      if (!confirmProceed) return;
-    }
-
     if (!transactionId.trim()) {
-      alert('Please enter a valid Transaction ID / UTR number for payment verification.');
+      setDealErrorMsg('Please enter a valid Transaction ID / UTR number for payment verification.');
       return;
     }
 
     setIsSubmittingDeal(true);
 
-    // Mock Sample Payment Proof if user didn't select custom image
     const proofUrl = paymentScreenshot || `https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?w=600&auto=format&fit=crop&q=80`;
+    const dealId = `DEAL-${Math.floor(1000 + Math.random() * 9000)}`;
+    const approvalToken = Math.random().toString(36).substring(2, 10) + Date.now().toString(36).slice(-4);
 
     const newDeal: SalesDeal = {
-      id: `DEAL-${Math.floor(1000 + Math.random() * 9000)}`,
+      id: dealId,
       srNumber: srNumber.trim().toUpperCase(),
       employeeId: currentEmployee.id,
       employeeName: currentEmployee.name,
       employeeCode: currentEmployee.employeeCode,
+      quotationId: selectedQuotationId || undefined,
+      yearlyHostingFee: yearlyHostingFee === '' ? 4999 : Number(yearlyHostingFee),
       
       clientName: clientName.trim(),
       companyName: companyName.trim(),
@@ -517,25 +809,41 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
       referenceImagesCount: referenceImagesCount,
       logoProvided: logoProvided,
       
-      status: 'Waiting For Admin Approval',
+      clientApprovalToken: approvalToken,
+      clientApproved: false,
+      status: 'Pending Client Approval',
       createdAt: new Date().toISOString()
     };
 
     try {
-      await addDoc(collection(db, 'sales_deals'), newDeal);
+      await setDoc(doc(db, 'sales_deals', dealId), newDeal);
     } catch (err) {
       console.warn("Could not write directly to Firestore, saving locally:", err);
+    }
+
+    if (selectedQuotationId) {
+      try {
+        await updateDoc(doc(db, 'quotations', selectedQuotationId), {
+          linkedDealId: dealId,
+          status: 'sent'
+        });
+      } catch {}
     }
 
     const updatedDeals = [newDeal, ...myDeals];
     setMyDeals(updatedDeals);
     localStorage.setItem(`webdot_emp_deals_${currentEmployee.id}`, JSON.stringify(updatedDeals));
+    window.dispatchEvent(new Event('deal_updated'));
 
+    const shareUrl = getApprovalUrl(newDeal);
+    setCreatedDealShareInfo({ deal: newDeal, url: shareUrl });
     setIsSubmittingDeal(false);
-    setDealSuccessMsg(`Deal "${newDeal.companyName}" (SR: ${newDeal.srNumber}) submitted successfully! Status set to "Waiting For Admin Approval".`);
+    setDealSuccessMsg(`Deal "${newDeal.companyName}" (${newDeal.srNumber}) created! Share the client approval link below — it will move to the Command Center once the client approves.`);
 
     // Reset Form
     setSrNumber(`SR-${Math.floor(1000 + Math.random() * 9000)}`);
+    setSelectedQuotationId('');
+    setYearlyHostingFee(4999);
     setClientName('');
     setCompanyName('');
     setBusinessType('');
@@ -550,12 +858,6 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
     setTransactionId('');
     setPaymentScreenshot('');
     setPaymentNotes('');
-
-    // Switch to My Deals tab after 2.5s
-    setTimeout(() => {
-      setActiveTab('my_deals');
-      setDealSuccessMsg('');
-    }, 2500);
   };
 
   // Submit Withdrawal Request
@@ -612,6 +914,7 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
 
   // Calculated KPI Metrics
   const dealsCreated = myDeals.length;
+  const dealsPendingClient = myDeals.filter(d => d.status === 'Pending Client Approval').length;
   const dealsPending = myDeals.filter(d => d.status === 'Waiting For Admin Approval').length;
   const dealsApproved = myDeals.filter(d => d.status === 'Approved').length;
   const projectsRunning = myProjects.filter(p => p.phase !== 'Completed').length;
@@ -822,6 +1125,19 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
               </button>
 
               <button
+                onClick={() => setActiveTab('quotations')}
+                className={`px-3.5 py-1.5 rounded-xl font-mono text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shrink-0 ${
+                  activeTab === 'quotations'
+                    ? 'bg-emerald-500 text-black shadow-lg shadow-emerald-500/20'
+                    : 'text-cyan-300 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Quotations
+                <span className="px-1.5 py-0.5 rounded-full bg-white/10 text-2xs font-bold">{myQuotations.length}</span>
+              </button>
+
+              <button
                 onClick={() => setActiveTab('create_deal')}
                 className={`px-3.5 py-1.5 rounded-xl font-mono text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shrink-0 ${
                   activeTab === 'create_deal'
@@ -927,6 +1243,13 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
                   className="p-3 rounded-xl bg-white/5 border border-white/10 text-left flex items-center gap-2 text-white"
                 >
                   <BarChart3 className="w-4 h-4 text-emerald-400" /> Overview
+                </button>
+
+                <button
+                  onClick={() => { setActiveTab('quotations'); setIsMobileNavOpen(false); }}
+                  className="p-3 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-left flex items-center gap-2 text-cyan-300"
+                >
+                  <FileText className="w-4 h-4 text-cyan-400" /> Quotations ({myQuotations.length})
                 </button>
 
                 <button
@@ -1422,6 +1745,18 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
               </button>
 
               <button
+                onClick={() => setActiveTab('quotations')}
+                className={`px-4 py-2.5 rounded-xl font-mono text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shrink-0 ${
+                  activeTab === 'quotations'
+                    ? 'bg-primary text-background shadow-lg shadow-primary/10'
+                    : 'bg-white/5 border border-white/5 text-on-surface-variant hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <FileText className="w-4 h-4" />
+                Quotations ({myQuotations.length})
+              </button>
+
+              <button
                 onClick={() => setActiveTab('create_deal')}
                 className={`px-4 py-2.5 rounded-xl font-mono text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shrink-0 ${
                   activeTab === 'create_deal'
@@ -1551,25 +1886,44 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
                     </div>
                   </div>
 
-                  {/* Create New Deal Quick Entry Card */}
+                  {/* Create New Deal & Quotation Quick Entry Card */}
                   <div className="glass-card p-6 rounded-3xl border border-primary/30 bg-gradient-to-br from-primary/10 via-[#0a0d1a] to-[#05070f] flex flex-col justify-between space-y-4">
                     <div className="space-y-2">
-                      <div className="w-10 h-10 rounded-2xl bg-primary text-background flex items-center justify-center font-bold">
-                        <PlusCircle className="w-6 h-6" />
+                      <div className="flex items-center justify-between">
+                        <div className="w-10 h-10 rounded-2xl bg-primary text-background flex items-center justify-center font-bold">
+                          <PlusCircle className="w-6 h-6" />
+                        </div>
+                        {dealsPendingClient > 0 && (
+                          <span className="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-mono font-bold">
+                            {dealsPendingClient} Awaiting Client
+                          </span>
+                        )}
                       </div>
-                      <h3 className="text-lg font-display font-bold text-white">Closed a New Client?</h3>
+                      <h3 className="text-lg font-display font-bold text-white">Quote & Close a Client</h3>
                       <p className="text-xs text-on-surface-variant">
-                        Submit client details, 40% advance payment proof & UTR for instant Admin verification and 10% commission locking.
+                        Generate an official PDF quotation with yearly hosting breakdown, then create a deal and share the client approval link.
                       </p>
                     </div>
 
-                    <button
-                      onClick={() => setActiveTab('create_deal')}
-                      className="w-full bg-primary text-background font-bold py-3 rounded-xl text-xs hover:brightness-110 transition-all cursor-pointer shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
-                    >
-                      <PlusCircle className="w-4 h-4" />
-                      <span>Create New Deal Now</span>
-                    </button>
+                    <div className="space-y-2">
+                      <button
+                        onClick={() => {
+                          setShowQuoteBuilder(true);
+                          setActiveTab('quotations');
+                        }}
+                        className="w-full bg-white/10 border border-white/15 text-white font-bold py-2.5 rounded-xl text-xs hover:bg-white/15 transition-all cursor-pointer flex items-center justify-center gap-2"
+                      >
+                        <FileText className="w-4 h-4 text-cyan-400" />
+                        <span>Generate Client Quotation</span>
+                      </button>
+                      <button
+                        onClick={() => setActiveTab('create_deal')}
+                        className="w-full bg-primary text-background font-bold py-3 rounded-xl text-xs hover:brightness-110 transition-all cursor-pointer shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
+                      >
+                        <PlusCircle className="w-4 h-4" />
+                        <span>Create New Deal Now</span>
+                      </button>
+                    </div>
                   </div>
 
                 </div>
@@ -1662,6 +2016,504 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
               </div>
             )}
 
+            {/* TAB CONTENT: EMPLOYEE QUOTATIONS & BUILDER */}
+            {activeTab === 'quotations' && (
+              <div className="space-y-6 animate-fadeIn">
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                  <div>
+                    <h2 className="text-xl font-display font-bold text-white flex items-center gap-2">
+                      <FileText className="w-5 h-5 text-cyan-400" />
+                      Client Quotations & Proposal Builder
+                    </h2>
+                    <p className="text-xs text-on-surface-variant">
+                      Generate official PDF quotations separating one-time development cost from yearly website continuation & hosting fees.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (showQuoteBuilder) {
+                        resetQuotationForm();
+                      } else {
+                        resetQuotationForm();
+                        setShowQuoteBuilder(true);
+                      }
+                    }}
+                    className="bg-primary text-background font-bold px-5 py-2.5 rounded-xl text-xs hover:brightness-110 transition-all cursor-pointer shadow-lg shadow-primary/20 flex items-center gap-2 shrink-0"
+                  >
+                    {showQuoteBuilder ? <X className="w-4 h-4" /> : <PlusCircle className="w-4 h-4" />}
+                    <span>{showQuoteBuilder ? 'Back to Quotations List' : 'Create New Quotation'}</span>
+                  </button>
+                </div>
+
+                {quoteSuccessMsg && (
+                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs flex items-center gap-3">
+                    <CheckCircle2 className="w-5 h-5 shrink-0" />
+                    <span className="font-semibold">{quoteSuccessMsg}</span>
+                  </div>
+                )}
+
+                {quoteErrorMsg && (
+                  <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-3">
+                    <AlertCircle className="w-5 h-5 shrink-0" />
+                    <span>{quoteErrorMsg}</span>
+                  </div>
+                )}
+
+                {!showQuoteBuilder ? (
+                  <div className="glass-card rounded-2xl border border-white/10 overflow-hidden bg-[#090c17]/80">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-white/5 bg-white/[0.02] text-[10px] font-mono text-on-surface-variant font-bold uppercase tracking-wider">
+                            <th className="p-4 pl-6">Quote ID</th>
+                            <th className="p-4">Client & Company</th>
+                            <th className="p-4">Project Scope</th>
+                            <th className="p-4">One-Time Dev Budget</th>
+                            <th className="p-4">Yearly Hosting</th>
+                            <th className="p-4">Status</th>
+                            <th className="p-4 text-right pr-6">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/5 text-xs">
+                          {myQuotations.length === 0 ? (
+                            <tr>
+                              <td colSpan={7} className="p-12 text-center text-on-surface-variant font-mono text-xs">
+                                <FileText className="w-8 h-8 text-on-surface-variant/30 mx-auto mb-2" />
+                                No quotations generated yet. Click "Create New Quotation" to build one for your client.
+                              </td>
+                            </tr>
+                          ) : (
+                            myQuotations.map((q) => {
+                              const curr: 'USD' | 'INR' = q.currency || 'INR';
+                              const hostFee = q.yearlyHostingFee ?? (curr === 'INR' ? 4999 : 240);
+                              return (
+                                <tr key={q.id} className="hover:bg-white/[0.02] transition-colors">
+                                  <td className="p-4 pl-6 font-mono font-bold text-primary">{q.id}</td>
+                                  <td className="p-4">
+                                    <div className="font-semibold text-white">{q.clientName}</div>
+                                    <div className="text-[10px] text-on-surface-variant font-mono">{q.clientCompany || 'Independent'}</div>
+                                  </td>
+                                  <td className="p-4 text-on-surface font-medium">{q.projectName}</td>
+                                  <td className="p-4 font-mono font-bold text-white">
+                                    {formatUiCurrency(q.totalAmount ?? 0, curr)}
+                                  </td>
+                                  <td className="p-4 font-mono font-bold text-emerald-400">
+                                    {formatUiCurrency(hostFee, curr)}/yr
+                                  </td>
+                                  <td className="p-4">
+                                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold uppercase ${
+                                      q.status === 'accepted'
+                                        ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                                        : q.status === 'sent'
+                                        ? 'bg-primary/20 text-primary border border-primary/30'
+                                        : 'bg-white/5 text-on-surface-variant border border-white/10'
+                                    }`}>
+                                      {q.status}
+                                    </span>
+                                  </td>
+                                  <td className="p-4 text-right pr-6">
+                                    <div className="flex items-center justify-end gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleUseQuotationForDeal(q)}
+                                        className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 text-[10px] font-mono font-bold cursor-pointer flex items-center gap-1"
+                                        title="Create Deal from this Quotation"
+                                      >
+                                        <PlusCircle className="w-3 h-3" /> Create Deal
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => generateQuotationPDF(q)}
+                                        className="p-2 rounded-xl bg-primary/10 border border-primary/20 text-primary hover:bg-primary/20 cursor-pointer"
+                                        title="Download Quotation PDF"
+                                      >
+                                        <Download className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleEditQuotation(q)}
+                                        className="p-2 rounded-xl bg-white/5 border border-white/10 text-on-surface-variant hover:text-white cursor-pointer"
+                                        title="Edit Quotation"
+                                      >
+                                        <Edit3 className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteQuotation(q.id)}
+                                        className="p-2 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 cursor-pointer"
+                                        title="Delete Quotation"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSaveQuotation} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                    {/* Left Builder Form */}
+                    <div className="lg:col-span-7 glass-card p-6 rounded-3xl border border-white/10 bg-[#090c17]/90 space-y-5">
+                      <div className="flex justify-between items-center border-b border-white/5 pb-3">
+                        <div className="font-display font-bold text-base text-white">
+                          {editingQuoteId ? `Edit Quotation (${editingQuoteId})` : 'New Client Quotation Wizard'}
+                        </div>
+                        <button type="button" onClick={resetQuotationForm} className="text-on-surface-variant hover:text-white p-1.5">
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="space-y-1">
+                          <label className="text-2xs font-mono text-on-surface-variant uppercase font-bold">Client Name *</label>
+                          <input
+                            type="text"
+                            required
+                            value={quoteClientName}
+                            onChange={(e) => setQuoteClientName(e.target.value)}
+                            placeholder="E.g. Vikram Kapoor"
+                            className="w-full bg-[#050811] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:border-primary focus:outline-none"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-2xs font-mono text-on-surface-variant uppercase font-bold">Company Name</label>
+                          <input
+                            type="text"
+                            value={quoteClientCompany}
+                            onChange={(e) => setQuoteClientCompany(e.target.value)}
+                            placeholder="E.g. Kapoor Retail Pvt Ltd"
+                            className="w-full bg-[#050811] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:border-primary focus:outline-none"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-2xs font-mono text-on-surface-variant uppercase font-bold">Client Email</label>
+                          <input
+                            type="email"
+                            value={quoteClientEmail}
+                            onChange={(e) => setQuoteClientEmail(e.target.value)}
+                            placeholder="vikram@kapoorretail.in"
+                            className="w-full bg-[#050811] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:border-primary focus:outline-none"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-2xs font-mono text-on-surface-variant uppercase font-bold">Target Project Name *</label>
+                          <input
+                            type="text"
+                            required
+                            value={quoteProjectName}
+                            onChange={(e) => setQuoteProjectName(e.target.value)}
+                            placeholder="E.g. E-Commerce Web Platform"
+                            className="w-full bg-[#050811] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:border-primary focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div className="space-y-1">
+                          <label className="text-2xs font-mono text-on-surface-variant uppercase font-bold">Currency</label>
+                          <select
+                            value={quoteCurrency}
+                            onChange={(e) => {
+                              const next = e.target.value as 'USD' | 'INR';
+                              setQuoteCurrency(next);
+                              if (!editingQuoteId) {
+                                setQuoteYearlyHostingFee(next === 'INR' ? 4999 : 240);
+                              }
+                            }}
+                            className="w-full bg-[#050811] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:border-primary focus:outline-none"
+                          >
+                            <option value="INR">INR (₹)</option>
+                            <option value="USD">USD ($)</option>
+                          </select>
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-2xs font-mono text-on-surface-variant uppercase font-bold">Issue Date</label>
+                          <input
+                            type="date"
+                            required
+                            value={quoteDate}
+                            onChange={(e) => setQuoteDate(e.target.value)}
+                            className="w-full bg-[#050811] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:border-primary focus:outline-none"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-2xs font-mono text-on-surface-variant uppercase font-bold">Valid Until</label>
+                          <input
+                            type="date"
+                            required
+                            value={quoteValidUntil}
+                            onChange={(e) => setQuoteValidUntil(e.target.value)}
+                            className="w-full bg-[#050811] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:border-primary focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Deliverables (One-time dev cost) */}
+                      <div className="space-y-2.5 pt-3 border-t border-white/5">
+                        <div className="flex justify-between items-center">
+                          <span className="text-xs font-mono font-bold text-white uppercase">Scope Deliverables (One-Time Development)</span>
+                          <button
+                            type="button"
+                            onClick={() => setQuoteItems(prev => [...prev, { description: 'Custom feature module...', amount: 10000 }])}
+                            className="text-2xs font-mono font-bold text-primary bg-primary/10 border border-primary/20 px-2.5 py-1 rounded-lg cursor-pointer"
+                          >
+                            + Add Item
+                          </button>
+                        </div>
+                        {quoteItems.map((item, idx) => (
+                          <div key={idx} className="flex gap-2 items-center bg-[#050811]/60 p-2.5 rounded-xl border border-white/5">
+                            <input
+                              type="text"
+                              required
+                              value={item.description}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setQuoteItems(prev => prev.map((it, i) => (i === idx ? { ...it, description: val } : it)));
+                              }}
+                              className="flex-1 bg-[#050811] border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:border-primary focus:outline-none"
+                            />
+                            <div className="flex items-center gap-1 bg-[#050811] border border-white/10 rounded-xl px-3 py-2 w-32 shrink-0">
+                              <span className="text-xs text-on-surface-variant font-mono">{quoteCurrency === 'INR' ? '₹' : '$'}</span>
+                              <input
+                                type="number"
+                                required
+                                min={0}
+                                value={item.amount}
+                                onChange={(e) => {
+                                  const val = parseInt(e.target.value) || 0;
+                                  setQuoteItems(prev => prev.map((it, i) => (i === idx ? { ...it, amount: val } : it)));
+                                }}
+                                className="w-full bg-transparent text-xs text-white font-mono outline-none"
+                              />
+                            </div>
+                            {quoteItems.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => setQuoteItems(prev => prev.filter((_, i) => i !== idx))}
+                                className="p-2 rounded-xl bg-red-500/10 text-red-400 hover:bg-red-500/20 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Milestones */}
+                      <div className="space-y-2.5 pt-3 border-t border-white/5">
+                        <div className="flex justify-between items-center">
+                          <span className="text-xs font-mono font-bold text-white uppercase">Payment Milestones ({quoteMilestones.reduce((s, m) => s + (Number(m.percentage) || 0), 0)}%)</span>
+                          <button
+                            type="button"
+                            onClick={() => setQuoteMilestones(prev => [...prev, { label: 'Phase Delivery', percentage: 10, amount: 0, description: 'Due upon milestone sign-off.' }])}
+                            className="text-2xs font-mono font-bold text-secondary bg-secondary/10 border border-secondary/20 px-2.5 py-1 rounded-lg cursor-pointer"
+                          >
+                            + Add Milestone
+                          </button>
+                        </div>
+                        {quoteMilestones.map((m, idx) => (
+                          <div key={idx} className="bg-[#050811]/50 p-3 rounded-xl border border-white/5 space-y-2">
+                            <div className="flex gap-2 items-center">
+                              <input
+                                type="text"
+                                required
+                                value={m.label}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setQuoteMilestones(prev => prev.map((item, i) => (i === idx ? { ...item, label: val } : item)));
+                                }}
+                                className="flex-1 bg-[#050811] border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white"
+                              />
+                              <div className="flex items-center gap-1 bg-[#050811] border border-white/10 rounded-xl px-2.5 py-1.5 w-20">
+                                <input
+                                  type="number"
+                                  required
+                                  min={1}
+                                  max={100}
+                                  value={m.percentage}
+                                  onChange={(e) => {
+                                    const val = parseInt(e.target.value) || 0;
+                                    setQuoteMilestones(prev => prev.map((item, i) => (i === idx ? { ...item, percentage: val } : item)));
+                                  }}
+                                  className="w-full bg-transparent text-xs text-white font-mono text-right outline-none"
+                                />
+                                <span className="text-xs text-on-surface-variant">%</span>
+                              </div>
+                              <span className="text-xs font-mono font-bold text-emerald-400 w-24 text-right">
+                                {formatUiCurrency(Math.round((totalQuoteAmount * (Number(m.percentage) || 0)) / 100), quoteCurrency)}
+                              </span>
+                            </div>
+                            <input
+                              type="text"
+                              required
+                              value={m.description}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setQuoteMilestones(prev => prev.map((item, i) => (i === idx ? { ...item, description: val } : item)));
+                              }}
+                              className="w-full bg-[#050811]/80 border border-white/5 rounded-lg px-3 py-1 text-xs text-on-surface-variant"
+                            />
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Yearly Website Continuation & Hosting Fee Section */}
+                      <div className="space-y-3 pt-3 border-t border-white/5 bg-blue-500/5 p-4 rounded-2xl border border-blue-500/20">
+                        <div className="flex items-center justify-between">
+                          <div className="text-xs font-mono text-blue-300 font-bold uppercase flex items-center gap-1.5">
+                            <Server className="w-4 h-4 text-blue-400" />
+                            Yearly Website Continuation & Hosting Fees
+                          </div>
+                          <span className="text-[10px] font-mono text-blue-300 bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20">
+                            End of PDF
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-on-surface-variant">
+                          Clarifies that website development cost is a one-time payment while hosting is charged yearly to keep the website running.
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div className="sm:col-span-2 space-y-1">
+                            <label className="text-2xs font-mono text-on-surface-variant uppercase font-bold">Hosting Plan Title</label>
+                            <input
+                              type="text"
+                              value={quoteYearlyHostingLabel}
+                              onChange={(e) => setQuoteYearlyHostingLabel(e.target.value)}
+                              className="w-full bg-[#050811] border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-2xs font-mono text-on-surface-variant uppercase font-bold">Yearly Fee ({quoteCurrency === 'INR' ? '₹' : '$'})</label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={quoteYearlyHostingFee}
+                              onChange={(e) => setQuoteYearlyHostingFee(parseInt(e.target.value) || 0)}
+                              className="w-full bg-[#050811] border border-white/10 rounded-xl px-3 py-2 text-xs text-emerald-400 font-mono font-bold"
+                            />
+                          </div>
+                        </div>
+                        <textarea
+                          rows={2}
+                          value={quoteYearlyHostingNotes}
+                          onChange={(e) => setQuoteYearlyHostingNotes(e.target.value)}
+                          className="w-full bg-[#050811] border border-white/10 rounded-xl px-3 py-2 text-xs text-white resize-none"
+                        />
+                      </div>
+
+                      <div className="flex gap-3 pt-2">
+                        <button
+                          type="button"
+                          onClick={resetQuotationForm}
+                          className="flex-1 bg-white/5 border border-white/10 text-white font-bold py-3 rounded-xl text-xs cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          className="flex-1 bg-primary text-background font-bold py-3 rounded-xl text-xs hover:brightness-110 cursor-pointer shadow-lg shadow-primary/20"
+                        >
+                          {editingQuoteId ? 'Update Quotation' : 'Save Quotation'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Right Live Preview */}
+                    <div className="lg:col-span-5 bg-white text-slate-800 rounded-3xl p-6 space-y-4 shadow-2xl relative overflow-hidden lg:sticky lg:top-28">
+                      <div className="absolute top-0 right-0 bg-secondary px-3 py-1 text-[8px] font-mono font-bold text-background uppercase rounded-bl-xl flex items-center gap-1">
+                        <Sparkle className="w-2.5 h-2.5" /> LIVE PDF PREVIEW
+                      </div>
+                      <div className="flex justify-between items-start border-b-2 border-slate-900 pb-3 pt-2">
+                        <div>
+                          <div className="bg-slate-900 text-white font-extrabold text-xs px-3 py-1 rounded inline-block">WEBDOT</div>
+                          <div className="text-[8px] text-slate-400 font-bold mt-1">PREPARED BY {currentEmployee.name.toUpperCase()}</div>
+                        </div>
+                        <div className="text-right text-[8px] text-slate-500">
+                          <div className="font-bold text-slate-800">WEBDOT AGENCY</div>
+                          <div>Valid Until: {quoteValidUntil}</div>
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-xs font-black text-slate-900">PROJECT COMMERCIAL QUOTATION</div>
+                        <div className="text-[10px] font-bold text-blue-600 mt-0.5">{quoteProjectName || 'Target Project Name'}</div>
+                        <div className="text-[9px] text-slate-500">For: {quoteClientName || 'Client'} ({quoteClientCompany || 'Company'})</div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="bg-slate-900 text-white text-[8px] font-bold p-1.5 rounded flex justify-between">
+                          <span>SCOPE (ONE-TIME DEV)</span>
+                          <span>AMOUNT ({quoteCurrency})</span>
+                        </div>
+                        {quoteItems.map((item, i) => (
+                          <div key={i} className="flex justify-between text-[9px] py-1 border-b border-slate-100">
+                            <span className="pr-3">{item.description}</span>
+                            <span className="font-mono font-bold">{formatUiCurrency(item.amount, quoteCurrency)}</span>
+                          </div>
+                        ))}
+                        <div className="flex justify-between items-center pt-1.5">
+                          <div>
+                            <div className="text-[9px] font-black text-slate-900">TOTAL ONE-TIME DEVELOPMENT</div>
+                            <div className="text-[7px] text-slate-500 italic">One-time payment for build & launch</div>
+                          </div>
+                          <div className="text-xs font-mono font-bold text-blue-600">{formatUiCurrency(totalQuoteAmount, quoteCurrency)}</div>
+                        </div>
+                      </div>
+
+                      <div className="bg-blue-50 border border-blue-200 border-l-4 border-l-blue-600 rounded-lg p-3 space-y-1">
+                        <div className="text-[8.5px] font-black text-slate-900 uppercase">
+                          YEARLY WEBSITE CONTINUATION & HOSTING FEES
+                        </div>
+                        <p className="text-[7.5px] text-slate-600 leading-normal">{quoteYearlyHostingNotes}</p>
+                        <div className="flex justify-between items-center pt-1 border-t border-blue-200/70">
+                          <span className="text-[8px] font-bold text-slate-800">{quoteYearlyHostingLabel}</span>
+                          <span className="text-[9px] font-mono font-bold text-emerald-700">
+                            {formatUiCurrency(quoteYearlyHostingFee || 0, quoteCurrency)} / Year
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => generateQuotationPDF({
+                          id: editingQuoteId || 'QT-DRAFT',
+                          clientName: quoteClientName || 'Client',
+                          clientCompany: quoteClientCompany || 'Independent',
+                          clientEmail: quoteClientEmail,
+                          projectName: quoteProjectName || 'Website Project',
+                          date: quoteDate,
+                          validUntil: quoteValidUntil,
+                          currency: quoteCurrency,
+                          items: quoteItems,
+                          paymentMilestones: quoteMilestones.map(m => ({
+                            ...m,
+                            amount: Math.round((totalQuoteAmount * (Number(m.percentage) || 0)) / 100)
+                          })),
+                          terms: quoteTerms,
+                          totalAmount: totalQuoteAmount,
+                          yearlyHostingFee: Number(quoteYearlyHostingFee) || 0,
+                          yearlyHostingLabel: quoteYearlyHostingLabel,
+                          yearlyHostingNotes: quoteYearlyHostingNotes,
+                          notes: quoteNotes,
+                          status: quoteStatus,
+                          createdByEmployeeId: currentEmployee.id,
+                          createdByEmployeeName: currentEmployee.name,
+                          createdByEmployeeCode: currentEmployee.employeeCode
+                        })}
+                        className="w-full bg-slate-900 hover:bg-blue-600 text-white font-bold py-2.5 rounded-xl text-[10px] flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download Quotation PDF</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
+
             {/* TAB CONTENT 2: CREATE NEW DEAL WIZARD */}
             {activeTab === 'create_deal' && (
               <div className="glass-card p-6 sm:p-8 rounded-3xl border border-white/10 bg-[#090c17]/80 space-y-6">
@@ -1672,14 +2524,111 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
                   </div>
                   <h2 className="text-xl font-display font-bold text-white">Create New Client Deal</h2>
                   <p className="text-xs text-on-surface-variant">
-                    Submit client contact info, agreed project pricing, mandatory 40% advance retainer proof & UTR for Admin approval.
+                    Create a client deal, share the approval link with your client, and once the client approves it moves automatically to the Command Center.
                   </p>
                 </div>
+
+                {dealErrorMsg && (
+                  <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-3">
+                    <AlertCircle className="w-5 h-5 shrink-0" />
+                    <span>{dealErrorMsg}</span>
+                  </div>
+                )}
 
                 {dealSuccessMsg && (
                   <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs flex items-center gap-3 animate-fadeIn">
                     <CheckCircle2 className="w-5 h-5 shrink-0" />
                     <span className="font-semibold">{dealSuccessMsg}</span>
+                  </div>
+                )}
+
+                {createdDealShareInfo && (
+                  <div className="p-5 rounded-2xl bg-gradient-to-br from-emerald-500/15 via-[#08101c] to-cyan-500/10 border border-emerald-500/40 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-mono font-bold text-emerald-400 uppercase flex items-center gap-1.5">
+                          <Share2 className="w-4 h-4" />
+                          Share Client Approval Link ({createdDealShareInfo.deal.srNumber})
+                        </div>
+                        <p className="text-xs text-on-surface-variant mt-1">
+                          Send this link to <strong className="text-white">{createdDealShareInfo.deal.clientName}</strong>. As soon as they confirm and approve, this deal will enter the Admin Command Center.
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-mono font-bold uppercase shrink-0">
+                        Pending Client Approval
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        readOnly
+                        value={createdDealShareInfo.url}
+                        className="flex-1 bg-[#050811] border border-white/15 rounded-xl px-3.5 py-2.5 text-xs font-mono text-cyan-300 select-all"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleCopyApprovalLink(createdDealShareInfo.deal)}
+                        className="px-4 py-2.5 rounded-xl bg-primary text-background font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                      >
+                        {copiedDealId === createdDealShareInfo.deal.id ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                        <span>{copiedDealId === createdDealShareInfo.deal.id ? 'Copied!' : 'Copy Link'}</span>
+                      </button>
+                      <a
+                        href={getWhatsAppShareUrl(createdDealShareInfo.deal)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-4 py-2.5 rounded-xl bg-emerald-500 text-black font-bold text-xs flex items-center justify-center gap-1.5 shrink-0 hover:brightness-110"
+                      >
+                        <Send className="w-4 h-4" />
+                        <span>Share via WhatsApp</span>
+                      </a>
+                      <a
+                        href={createdDealShareInfo.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 text-white font-bold text-xs flex items-center justify-center gap-1.5 shrink-0 hover:bg-white/15"
+                      >
+                        <ExternalLink className="w-4 h-4" />
+                        <span>Preview</span>
+                      </a>
+                    </div>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('my_deals')}
+                        className="text-xs font-mono text-primary hover:underline cursor-pointer"
+                      >
+                        View Deal in My Deals →
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {myQuotations.length > 0 && (
+                  <div className="p-4 rounded-2xl bg-cyan-500/5 border border-cyan-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-mono font-bold text-cyan-300 uppercase">Link Generated Quotation (Optional)</div>
+                      <div className="text-[11px] text-on-surface-variant">Auto-fill client details, development total & yearly hosting fee from a saved quotation.</div>
+                    </div>
+                    <select
+                      value={selectedQuotationId}
+                      onChange={(e) => {
+                        const qId = e.target.value;
+                        setSelectedQuotationId(qId);
+                        const found = myQuotations.find(q => q.id === qId);
+                        if (found) handleUseQuotationForDeal(found);
+                      }}
+                      className="bg-[#050811] border border-cyan-500/30 rounded-xl px-3.5 py-2 text-xs text-white min-w-[240px]"
+                    >
+                      <option value="">-- Select Quotation --</option>
+                      {myQuotations.map(q => (
+                        <option key={q.id} value={q.id}>
+                          {q.id} • {q.clientName} ({formatUiCurrency(q.totalAmount, q.currency || 'INR')})
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 )}
 
@@ -1888,6 +2837,26 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
                       </div>
                     </div>
 
+                    <div className="p-3.5 rounded-2xl bg-blue-500/5 border border-blue-500/20 grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                      <div>
+                        <div className="text-xs font-mono font-bold text-blue-300 flex items-center gap-1.5">
+                          <Server className="w-3.5 h-3.5 text-blue-400" />
+                          Yearly Website Continuation & Hosting Fee (₹ / Year)
+                        </div>
+                        <div className="text-[10px] text-on-surface-variant mt-0.5">
+                          Website development is a one-time fee; hosting charges apply annually to keep the website live.
+                        </div>
+                      </div>
+                      <input
+                        type="number"
+                        min={0}
+                        value={yearlyHostingFee}
+                        onChange={(e) => setYearlyHostingFee(e.target.value === '' ? '' : Number(e.target.value))}
+                        placeholder="E.g. 4999"
+                        className="w-full bg-[#050811] border border-blue-500/30 rounded-xl px-4 py-2.5 text-xs text-blue-300 font-mono font-bold focus:border-primary focus:outline-none"
+                      />
+                    </div>
+
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-2xl bg-primary/5 border border-primary/20">
                       <div className="space-y-1">
                         <label className="text-2xs font-mono text-primary uppercase font-bold">40% Advance Received (₹) *</label>
@@ -1973,18 +2942,21 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
                   </div>
 
                   {/* SUBMIT BUTTON */}
-                  <div className="pt-4 border-t border-white/10 flex justify-end">
+                  <div className="pt-4 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4">
+                    <div className="text-[11px] text-on-surface-variant font-mono">
+                      Next Step: Deal will be set to <strong className="text-amber-300">Pending Client Approval</strong> and move to Command Center once the client approves the link.
+                    </div>
                     <button
                       type="submit"
                       disabled={isSubmittingDeal}
-                      className="bg-primary text-background font-bold text-xs px-8 py-4 rounded-xl hover:brightness-110 transition-all cursor-pointer shadow-lg shadow-primary/20 flex items-center gap-2"
+                      className="bg-primary text-background font-bold text-xs px-8 py-4 rounded-xl hover:brightness-110 transition-all cursor-pointer shadow-lg shadow-primary/20 flex items-center gap-2 shrink-0"
                     >
                       {isSubmittingDeal ? (
-                        <span>Submitting Deal for Verification...</span>
+                        <span>Creating Deal & Link...</span>
                       ) : (
                         <>
-                          <CheckCircle2 className="w-4 h-4" />
-                          <span>Submit Deal to Admin for Approval</span>
+                          <Share2 className="w-4 h-4" />
+                          <span>Create Deal & Get Client Approval Link</span>
                         </>
                       )}
                     </button>
@@ -2018,8 +2990,10 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
                       className="bg-[#090c17] border border-white/10 rounded-xl px-3 py-2.5 text-xs text-on-surface focus:border-primary"
                     >
                       <option value="all">All Statuses</option>
+                      <option value="pending client">Pending Client Approval</option>
                       <option value="waiting">Waiting Admin Approval</option>
                       <option value="approved">Approved</option>
+                      <option value="declined">Declined by Client</option>
                       <option value="rejected">Rejected</option>
                     </select>
                   </div>
@@ -2037,10 +3011,10 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
                           <th className="p-4 pl-6">SR Number</th>
                           <th className="p-4">Client & Company</th>
                           <th className="p-4">Project Type</th>
-                          <th className="p-4">Deal Value</th>
+                          <th className="p-4">Deal Value & Hosting</th>
                           <th className="p-4">40% Advance</th>
                           <th className="p-4">UTR / Txn ID</th>
-                          <th className="p-4">Proof</th>
+                          <th className="p-4">Client Approval Link</th>
                           <th className="p-4 text-right pr-6">Status</th>
                         </tr>
                       </thead>
@@ -2055,34 +3029,84 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
                         ) : (
                           filteredDeals.map((deal) => (
                             <tr key={deal.id} className="hover:bg-white/[0.02] transition-colors">
-                              <td className="p-4 pl-6 font-mono text-primary font-bold">{deal.srNumber}</td>
+                              <td className="p-4 pl-6 font-mono text-primary font-bold">
+                                <div>{deal.srNumber}</div>
+                                {deal.quotationId && (
+                                  <div className="text-[9px] text-cyan-400 font-normal">{deal.quotationId}</div>
+                                )}
+                              </td>
                               <td className="p-4">
                                 <div className="font-semibold text-white">{deal.companyName}</div>
                                 <div className="text-[10px] text-on-surface-variant font-mono">{deal.clientName} • {deal.phone}</div>
                               </td>
                               <td className="p-4 font-medium text-on-surface">{deal.projectType}</td>
-                              <td className="p-4 font-mono font-bold text-white">₹{(deal.finalAmount ?? 0).toLocaleString()}</td>
+                              <td className="p-4 font-mono">
+                                <div className="font-bold text-white">₹{(deal.finalAmount ?? 0).toLocaleString()}</div>
+                                {deal.yearlyHostingFee !== undefined && (
+                                  <div className="text-[10px] text-blue-300">+₹{Number(deal.yearlyHostingFee).toLocaleString()}/yr hosting</div>
+                                )}
+                              </td>
                               <td className="p-4 font-mono font-bold text-emerald-400">₹{(deal.advanceReceived ?? 0).toLocaleString()}</td>
                               <td className="p-4 font-mono text-on-surface-variant text-[11px]">{deal.transactionId}</td>
                               <td className="p-4">
-                                {deal.paymentScreenshot ? (
-                                  <a href={deal.paymentScreenshot} target="_blank" rel="noreferrer" className="text-2xs font-mono text-primary hover:underline flex items-center gap-1">
-                                    <Eye className="w-3 h-3" /> View Proof
-                                  </a>
+                                {deal.status === 'Pending Client Approval' ? (
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCopyApprovalLink(deal)}
+                                      className="px-2.5 py-1 rounded-lg bg-primary/15 border border-primary/30 text-primary hover:bg-primary/25 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer"
+                                    >
+                                      {copiedDealId === deal.id ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                                      {copiedDealId === deal.id ? 'Copied' : 'Copy Link'}
+                                    </button>
+                                    <a
+                                      href={getWhatsAppShareUrl(deal)}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/25 text-[10px] font-mono font-bold"
+                                      title="Share via WhatsApp"
+                                    >
+                                      WA
+                                    </a>
+                                    <a
+                                      href={getApprovalUrl(deal)}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="p-1.5 rounded-lg bg-white/5 border border-white/10 text-white hover:bg-white/10"
+                                      title="Open Client Approval View"
+                                    >
+                                      <ExternalLink className="w-3 h-3" />
+                                    </a>
+                                  </div>
+                                ) : deal.clientApproved ? (
+                                  <span className="text-[10px] font-mono text-emerald-400 font-bold flex items-center gap-1">
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    Client Approved
+                                  </span>
                                 ) : (
-                                  <span className="text-on-surface-variant text-[10px]">No File</span>
+                                  <span className="text-[10px] font-mono text-on-surface-variant">—</span>
                                 )}
                               </td>
                               <td className="p-4 text-right pr-6">
-                                <span className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold uppercase ${
+                                <span className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold uppercase inline-block ${
                                   deal.status === 'Approved'
                                     ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                                    : deal.status === 'Rejected'
+                                    : deal.status === 'Rejected' || deal.status === 'Client Declined'
                                     ? 'bg-red-500/20 text-red-400 border border-red-500/30'
+                                    : deal.status === 'Pending Client Approval'
+                                    ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
                                     : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
                                 }`}>
                                   {deal.status}
                                 </span>
+                                {deal.status === 'Waiting For Admin Approval' && deal.clientApproved && (
+                                  <div className="text-[9px] text-emerald-400 font-mono mt-1">In Command Center</div>
+                                )}
+                                {deal.clientDeclineReason && (
+                                  <div className="text-[9px] text-red-400 font-mono mt-1 max-w-[160px] ml-auto truncate" title={deal.clientDeclineReason}>
+                                    {deal.clientDeclineReason}
+                                  </div>
+                                )}
                               </td>
                             </tr>
                           ))

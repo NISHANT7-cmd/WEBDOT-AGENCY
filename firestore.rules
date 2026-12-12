@@ -65,5 +65,13 @@ service cloud.firestore {
     match /notifications/{notification} {
       allow read, write: if true;
     }
+
+    match /employees/{employee} {
+      allow read, write: if true;
+    }
+
+    match /test/connection {
+      allow read: if true;
+    }
   }
 }

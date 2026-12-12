@@ -80,12 +80,20 @@ export interface Quotation {
   projectName: string;
   date: string;
   validUntil: string;
+  currency?: 'USD' | 'INR';
   items: QuotationItem[];
   paymentMilestones: PaymentMilestone[];
   terms: string[];
   totalAmount: number;
+  yearlyHostingFee?: number;
+  yearlyHostingLabel?: string;
+  yearlyHostingNotes?: string;
   notes?: string;
   status: 'draft' | 'sent' | 'accepted' | 'expired';
+  createdByEmployeeId?: string;
+  createdByEmployeeName?: string;
+  createdByEmployeeCode?: string;
+  linkedDealId?: string;
 }
 
 export type EmployeeRole = 'super_admin' | 'admin' | 'sales' | 'designer' | 'developer' | 'client';
@@ -146,11 +154,13 @@ export interface SalesDeal {
   
   // Project Details
   projectType: ProjectServiceType;
+  quotationId?: string;
   
   // Pricing
   totalProjectValue: number;
   discount: number;
   finalAmount: number;
+  yearlyHostingFee?: number;
   
   // Payment
   advanceReceived: number; // 40% advance minimum
@@ -165,7 +175,16 @@ export interface SalesDeal {
   referenceImagesCount?: number;
   logoProvided?: boolean;
   
-  status: 'Waiting For Admin Approval' | 'Approved' | 'Rejected';
+  // Client Approval Workflow
+  clientApprovalToken?: string;
+  clientApproved?: boolean;
+  clientApprovedAt?: string;
+  clientApprovedBy?: string;
+  clientApprovalNotes?: string;
+  clientDeclinedAt?: string;
+  clientDeclineReason?: string;
+
+  status: 'Pending Client Approval' | 'Waiting For Admin Approval' | 'Approved' | 'Rejected' | 'Client Declined';
   createdAt: string;
   approvedAt?: string;
   rejectionReason?: string;
