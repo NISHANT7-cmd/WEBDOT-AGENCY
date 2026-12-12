@@ -335,10 +335,12 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
       <header className="border-b border-white/10 bg-[#070a14]/95 backdrop-blur-xl sticky top-0 z-40">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-primary to-secondary p-0.5 shadow-lg shadow-primary/20">
-              <div className="w-full h-full bg-[#070a14] rounded-[10px] flex items-center justify-center font-display font-black text-xs text-primary">
-                WD
-              </div>
+            <div className="w-9 h-9 rounded-xl bg-white p-1 shadow-lg shadow-primary/20 flex items-center justify-center shrink-0 border border-white/10">
+              <img
+                src="/assets/aistudio/web_9c82c5a3.png"
+                alt="WEBDot Logo"
+                className="w-full h-full object-contain select-none pointer-events-none"
+              />
             </div>
             <div>
               <div className="text-xs font-mono font-extrabold text-white uppercase tracking-wider flex items-center gap-1.5">

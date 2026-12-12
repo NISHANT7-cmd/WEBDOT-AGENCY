@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { collection, getDocs, Firestore } from 'firebase/firestore';
+import { collection, getDocs, Firestore } from 'firebase/firestore/lite';
 
 export const SUPABASE_TABLES = [
   'projects',

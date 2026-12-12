@@ -11,7 +11,109 @@ export function formatUiCurrency(amount: number, currency: 'USD' | 'INR' = 'USD'
   return currency === 'INR' ? `₹${safeVal}` : `$${safeVal}`;
 }
 
-export function generateQuotationPDF(quotation: Quotation): void {
+const QUOTATION_BANNER_LOGO_URL = '/assets/aistudio/webdot_539e8d2d.png';
+
+interface CachedPdfLogo {
+  dataUrl: string;
+  aspectRatio: number;
+}
+
+let cachedPdfLogoPromise: Promise<CachedPdfLogo | null> | null = null;
+
+async function loadQuotationBannerLogo(): Promise<CachedPdfLogo | null> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return null;
+  }
+  if (cachedPdfLogoPromise) {
+    return cachedPdfLogoPromise;
+  }
+
+  cachedPdfLogoPromise = new Promise<CachedPdfLogo | null>((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h) {
+          resolve(null);
+          return;
+        }
+
+        const srcCanvas = document.createElement('canvas');
+        srcCanvas.width = w;
+        srcCanvas.height = h;
+        const srcCtx = srcCanvas.getContext('2d');
+        if (!srcCtx) {
+          resolve(null);
+          return;
+        }
+        srcCtx.drawImage(img, 0, 0);
+
+        // Trim excessive white/transparent outer margin so the banner logo stays crisp and legible
+        let minX = w;
+        let minY = h;
+        let maxX = -1;
+        let maxY = -1;
+        try {
+          const pixels = srcCtx.getImageData(0, 0, w, h).data;
+          for (let py = 0; py < h; py++) {
+            for (let px = 0; px < w; px++) {
+              const idx = (py * w + px) * 4;
+              const r = pixels[idx];
+              const g = pixels[idx + 1];
+              const b = pixels[idx + 2];
+              const a = pixels[idx + 3];
+              const isVisibleNonWhite = a > 15 && (r < 245 || g < 245 || b < 245);
+              if (isVisibleNonWhite) {
+                if (px < minX) minX = px;
+                if (py < minY) minY = py;
+                if (px > maxX) maxX = px;
+                if (py > maxY) maxY = py;
+              }
+            }
+          }
+        } catch {
+          // If pixel inspection fails, use full canvas bounds
+        }
+
+        const hasValidBounds = maxX >= minX && maxY >= minY;
+        const pad = 8;
+        const cropX = hasValidBounds ? Math.max(0, minX - pad) : 0;
+        const cropY = hasValidBounds ? Math.max(0, minY - pad) : 0;
+        const cropW = hasValidBounds ? Math.min(w - cropX, maxX - minX + 1 + pad * 2) : w;
+        const cropH = hasValidBounds ? Math.min(h - cropY, maxY - minY + 1 + pad * 2) : h;
+
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = cropW;
+        outCanvas.height = cropH;
+        const outCtx = outCanvas.getContext('2d');
+        if (!outCtx) {
+          resolve(null);
+          return;
+        }
+        outCtx.fillStyle = '#ffffff';
+        outCtx.fillRect(0, 0, cropW, cropH);
+        outCtx.drawImage(srcCanvas, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
+
+        resolve({
+          dataUrl: outCanvas.toDataURL('image/png'),
+          aspectRatio: cropW / Math.max(1, cropH)
+        });
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = QUOTATION_BANNER_LOGO_URL;
+  });
+
+  return cachedPdfLogoPromise;
+}
+
+export async function generateQuotationPDF(quotation: Quotation): Promise<void> {
+  const logoAsset = await loadQuotationBannerLogo();
+
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -29,26 +131,37 @@ export function generateQuotationPDF(quotation: Quotation): void {
   const lightBg: [number, number, number] = [248, 250, 252]; // Cool light gray (#f8fafc)
   const hostingBg: [number, number, number] = [239, 246, 255]; // Soft blue tint (#eff6ff)
 
-  let y = 20;
+  let y = 16;
 
-  // Header Logo Box
-  doc.setFillColor(...primaryColor);
-  doc.rect(15, y, 45, 12, 'F');
+  // Header Banner Logo (large logo asset, preserving natural aspect ratio)
+  let headerBlockHeight = 18;
+  if (logoAsset) {
+    let logoHeight = 16;
+    let logoWidth = logoHeight * logoAsset.aspectRatio;
+    if (logoWidth > 82) {
+      logoWidth = 82;
+      logoHeight = logoWidth / logoAsset.aspectRatio;
+    }
+    doc.addImage(logoAsset.dataUrl, 'PNG', 15, y, logoWidth, logoHeight, undefined, 'FAST');
+    headerBlockHeight = Math.max(18, logoHeight + 4);
+  } else {
+    doc.setFillColor(...primaryColor);
+    doc.rect(15, y + 2, 45, 12, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.text('WEBDOT', 20, y + 10);
+  }
 
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text('WEBDOT', 20, y + 8);
-
-  // Agency Info
+  // Agency Info (right-aligned)
   doc.setTextColor(100, 116, 139);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
-  doc.text('WEBDOT CREATIVE AGENCY', 148, y + 4);
-  doc.text('hello@webdot.agency', 148, y + 8);
-  doc.text('https://webdot.agency', 148, y + 12);
+  doc.text('WEBDOT CREATIVE AGENCY', 195, y + 4, { align: 'right' });
+  doc.text('hello@webdot.agency', 195, y + 8.5, { align: 'right' });
+  doc.text('https://webdot.agency', 195, y + 13, { align: 'right' });
 
-  y += 22;
+  y += headerBlockHeight;
 
   // Divider bar
   doc.setFillColor(...accentColor);

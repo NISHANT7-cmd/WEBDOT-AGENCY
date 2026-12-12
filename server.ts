@@ -14,7 +14,7 @@ import {
   deleteDoc, 
   query, 
   limit 
-} from "firebase/firestore";
+} from "firebase/firestore/lite";
 import { initialProjects, initialTestimonials, initialInquiries } from "./src/initialData.js";
 import { SUPABASE_SCHEMA_SQL } from "./src/lib/supabaseSchemaSql.js";
 import {
@@ -57,10 +57,10 @@ if (!firebaseConfig) {
   };
 }
 
-// Initialize Firebase App via Web SDK to authenticate using the API key via Web APIs.
-// This resolves the cross-project PERMISSION_DENIED issue of the Admin SDK.
+// Initialize Firebase App via Firestore Lite (stateless REST transport, immune to Node.js WebChannel 'client is offline' errors).
 const firebaseApp = initializeApp(firebaseConfig);
-const clientDb = getFirestore(firebaseApp, "ai-studio-webdotagency-be7610f7-4b4d-40fb-95db-239c2619d8da");
+const firestoreDbId = firebaseConfig.firestoreDatabaseId || "ai-studio-webdotagency-be7610f7-4b4d-40fb-95db-239c2619d8da";
+const clientDb = getFirestore(firebaseApp, firestoreDbId);
 
 // Client compatibility layer that implements the firebase-admin / Firestore collection-chaining style APIs used in routes
 class CompatDocRef {

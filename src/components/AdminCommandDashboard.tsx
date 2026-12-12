@@ -24,10 +24,11 @@ import {
   EmployeeWithdrawal,
   ProjectLifecyclePhase,
   EmployeeProfile,
-  EmployeeRole
+  EmployeeRole,
+  EmployeeNotification
 } from '../types';
 import { db } from '../lib/firebase';
-import { collection, getDocs, doc, updateDoc, setDoc, addDoc, deleteDoc, onSnapshot } from 'firebase/firestore';
+import { collection, getDocs, getDoc, doc, updateDoc, setDoc, addDoc, deleteDoc, onSnapshot } from 'firebase/firestore';
 import { resolveProjectImage } from '../utils/imageResolver';
 
 interface AdminCommandDashboardProps {
@@ -346,6 +347,7 @@ export default function AdminCommandDashboard({
   const [adminProjects, setAdminProjects] = useState<EmployeeProject[]>([]);
   const [adminWithdrawals, setAdminWithdrawals] = useState<EmployeeWithdrawal[]>([]);
   const [isLoadingDeals, setIsLoadingDeals] = useState(false);
+  const [approvingProjId, setApprovingProjId] = useState<string | null>(null);
 
   // Fetch Sales Deals and Employee Projects for Admin
   const fetchAdminDealsData = async () => {
@@ -424,6 +426,23 @@ export default function AdminCommandDashboard({
       console.warn("Could not attach sales_deals onSnapshot:", e);
     }
 
+    // 1c. Subscribe to real-time Firestore employee_projects updates
+    let unsubscribeProjects = () => {};
+    try {
+      unsubscribeProjects = onSnapshot(collection(db, 'employee_projects'), (snapshot) => {
+        const fetchedProjs: EmployeeProject[] = [];
+        snapshot.forEach((docSnap) => {
+          fetchedProjs.push({ id: docSnap.id, ...docSnap.data() } as EmployeeProject);
+        });
+        fetchedProjs.sort((a, b) => new Date(b.lastUpdated).getTime() - new Date(a.lastUpdated).getTime());
+        setAdminProjects(fetchedProjs);
+      }, (err) => {
+        console.warn("Real-time employee_projects snapshot listener notice:", err);
+      });
+    } catch (e) {
+      console.warn("Could not attach employee_projects onSnapshot:", e);
+    }
+
     // 2. Listen to custom window update events & cross-tab storage changes
     const handleEmployeeUpdateEvent = () => {
       fetchAdminEmployees();
@@ -439,6 +458,7 @@ export default function AdminCommandDashboard({
     return () => {
       unsubscribeEmployees();
       unsubscribeDeals();
+      unsubscribeProjects();
       window.removeEventListener('employee_updated', handleEmployeeUpdateEvent);
       window.removeEventListener('deal_updated', handleDealUpdateEvent);
       window.removeEventListener('storage', handleEmployeeUpdateEvent);
@@ -734,6 +754,110 @@ export default function AdminCommandDashboard({
 
       onAddLog(`PROJECT_PHASE_CHANGED: Project ${projId} updated to '${newPhase}' (${prog}%).`);
     } catch (e) {}
+  };
+
+  // Handle Admin Approve Agent/Employee Commission on Completed Project
+  const handleApproveProjectCommission = async (proj: EmployeeProject) => {
+    if (proj.commissionStatus === 'Approved' || proj.commissionStatus === 'Paid' || approvingProjId === proj.id) {
+      return;
+    }
+
+    setApprovingProjId(proj.id);
+    const now = new Date().toISOString();
+    const commissionAmount = Number(proj.commissionAmount || Math.round((proj.projectValue || 0) * 0.1));
+
+    try {
+      const updatedTimeline = [
+        ...(Array.isArray(proj.activityTimeline) ? proj.activityTimeline : []),
+        {
+          timestamp: now,
+          title: 'Agent Commission Approved & Credited',
+          note: `₹${commissionAmount.toLocaleString()} (10% commission) approved by Super Admin and credited to ${proj.employeeName}'s wallet.`,
+          author: 'Super Admin'
+        }
+      ];
+
+      const updatedProject: EmployeeProject = {
+        ...proj,
+        commissionStatus: 'Approved',
+        commissionAmount,
+        finalPaymentStatus: 'Received',
+        lastUpdated: now,
+        activityTimeline: updatedTimeline
+      };
+
+      // 1. Update employee_projects in Firestore & Supabase
+      await setDoc(doc(db, 'employee_projects', proj.id), updatedProject, { merge: true }).catch(() => {});
+      mirrorToSupabase('employee_projects', updatedProject);
+      setAdminProjects(prev => prev.map(p => (p.id === proj.id ? updatedProject : p)));
+
+      // 2. Credit employee wallet, monthly earnings, and lifetime earnings
+      let targetEmp = adminEmployees.find(
+        e => e.id === proj.employeeId || e.uid === proj.employeeId || (proj.employeeCode && e.employeeCode === proj.employeeCode)
+      );
+
+      if (!targetEmp && proj.employeeId) {
+        try {
+          const empSnap = await getDoc(doc(db, 'employees', proj.employeeId));
+          if (empSnap.exists()) {
+            targetEmp = { id: empSnap.id, ...empSnap.data() } as EmployeeProfile;
+          }
+        } catch {}
+      }
+
+      if (targetEmp) {
+        const updatedEmp: EmployeeProfile = {
+          ...targetEmp,
+          walletBalance: Number(targetEmp.walletBalance || 0) + commissionAmount,
+          thisMonthEarnings: Number(targetEmp.thisMonthEarnings || 0) + commissionAmount,
+          lifetimeEarnings: Number(targetEmp.lifetimeEarnings || 0) + commissionAmount
+        };
+
+        await setDoc(doc(db, 'employees', targetEmp.id), updatedEmp, { merge: true }).catch(() => {});
+        mirrorToSupabase('employees', updatedEmp);
+
+        setAdminEmployees(prev => {
+          const updatedList = prev.map(e => (e.id === updatedEmp.id ? updatedEmp : e));
+          try {
+            localStorage.setItem('webdot_registered_employees', JSON.stringify(updatedList));
+          } catch {}
+          return updatedList;
+        });
+
+        try {
+          const currentSession = localStorage.getItem('webdot_employee_session');
+          if (currentSession) {
+            const parsed = JSON.parse(currentSession);
+            if (parsed?.id === updatedEmp.id || parsed?.uid === updatedEmp.uid) {
+              localStorage.setItem('webdot_employee_session', JSON.stringify(updatedEmp));
+            }
+          }
+        } catch {}
+      }
+
+      // 3. Create Employee Notification in Firestore & Supabase
+      const notifId = `notif-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+      const notifRecord: EmployeeNotification = {
+        id: notifId,
+        employeeId: targetEmp?.id || proj.employeeId,
+        title: `Commission Approved: ₹${commissionAmount.toLocaleString()}`,
+        message: `Your 10% commission for completed project ${proj.id} (${proj.companyName}) has been approved and credited to your wallet.`,
+        type: 'commission',
+        read: false,
+        timestamp: now
+      };
+      await setDoc(doc(db, 'notifications', notifId), notifRecord).catch(() => {});
+      mirrorToSupabase('notifications', notifRecord);
+
+      window.dispatchEvent(new Event('employee_updated'));
+      window.dispatchEvent(new Event('deal_updated'));
+
+      onAddLog(`COMMISSION_APPROVED: Released ₹${commissionAmount.toLocaleString()} commission for ${proj.id} (${proj.companyName}) to ${proj.employeeName} (${proj.employeeCode}).`);
+    } catch (err: any) {
+      alert('Error approving commission: ' + err.message);
+    } finally {
+      setApprovingProjId(null);
+    }
   };
 
   // Handle Admin Approve Withdrawal Payout
@@ -1468,17 +1592,26 @@ export default function AdminCommandDashboard({
         
         {/* Header Block with triggerable operations */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-white/5 pb-8">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-mono text-primary font-bold uppercase tracking-widest mb-1.5">
-              <Terminal className="w-4 h-4 text-secondary" />
-              SYSTEM PORTAL v4.12
+          <div className="flex items-start gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-white p-1.5 shadow-xl shadow-primary/20 border border-white/10 flex items-center justify-center shrink-0 mt-1">
+              <img
+                src="/assets/aistudio/web_9c82c5a3.png"
+                alt="WEBDot Logo"
+                className="w-full h-full object-contain select-none pointer-events-none"
+              />
             </div>
-            <h1 className="font-display text-4xl md:text-5xl font-extrabold text-on-surface tracking-tighter">
-              Agency Command Portal
-            </h1>
-            <p className="text-on-surface-variant text-sm mt-1">
-              Active operational monitoring, testimonial orchestration queue, project catalogs, and real-time lead analytics.
-            </p>
+            <div>
+              <div className="flex items-center gap-2 text-xs font-mono text-primary font-bold uppercase tracking-widest mb-1.5">
+                <Terminal className="w-4 h-4 text-secondary" />
+                SYSTEM PORTAL v4.12
+              </div>
+              <h1 className="font-display text-4xl md:text-5xl font-extrabold text-on-surface tracking-tighter">
+                Agency Command Portal
+              </h1>
+              <p className="text-on-surface-variant text-sm mt-1">
+                Active operational monitoring, testimonial orchestration queue, project catalogs, and real-time lead analytics.
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 md:gap-4">
@@ -2676,12 +2809,23 @@ export default function AdminCommandDashboard({
                         </td>
                         <td className="p-4 font-mono">
                           <div className="font-bold text-amber-400">₹{(proj.commissionAmount ?? 0).toLocaleString()}</div>
-                          <span className={`text-[10px] ${proj.commissionStatus === 'Approved' ? 'text-emerald-400 font-bold' : 'text-amber-400'}`}>
-                            {proj.commissionStatus}
-                          </span>
+                          {proj.commissionStatus === 'Approved' || proj.commissionStatus === 'Paid' ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] text-emerald-400 font-bold">
+                              <CheckCircle2 className="w-3 h-3" />
+                              Approved &amp; Credited
+                            </span>
+                          ) : proj.phase === 'Completed' ? (
+                            <span className="text-[10px] text-emerald-300 font-bold">
+                              Ready to Approve
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-amber-400">
+                              {proj.commissionStatus}
+                            </span>
+                          )}
                         </td>
                         <td className="p-4 text-right pr-6">
-                          <div className="flex items-center justify-end gap-2">
+                          <div className="flex flex-wrap items-center justify-end gap-2">
                             <select
                               value={proj.phase}
                               onChange={(e) => handleUpdateProjectPhase(proj.id, e.target.value as ProjectLifecyclePhase)}
@@ -2693,6 +2837,33 @@ export default function AdminCommandDashboard({
                               <option value="Launch Phase">Launch Phase (90%)</option>
                               <option value="Completed">Completed (100%)</option>
                             </select>
+
+                            {proj.commissionStatus === 'Approved' || proj.commissionStatus === 'Paid' ? (
+                              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-mono text-[11px] font-bold">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Commission Approved
+                              </span>
+                            ) : proj.phase === 'Completed' ? (
+                              <button
+                                type="button"
+                                onClick={() => handleApproveProjectCommission(proj)}
+                                disabled={approvingProjId === proj.id}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-mono text-[11px] font-extrabold transition-all shadow-lg shadow-emerald-500/20 cursor-pointer disabled:opacity-60"
+                                title="Approve & release 10% commission directly to the employee's wallet"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                {approvingProjId === proj.id
+                                  ? 'Approving...'
+                                  : `Approve Commission (₹${(proj.commissionAmount ?? 0).toLocaleString()})`}
+                              </button>
+                            ) : (
+                              <span
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-on-surface-variant font-mono text-[10px]"
+                                title="Set phase to Completed (100%) to unlock commission release"
+                              >
+                                Complete 100% to Approve
+                              </span>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -3680,14 +3851,15 @@ export default function AdminCommandDashboard({
                 </div>
 
                 {/* PDF Header Mock */}
-                <div className="flex justify-between items-start border-b-2 border-slate-900 pb-4 pt-2">
+                <div className="flex justify-between items-start border-b-2 border-slate-900 pb-4 pt-2 gap-3">
                   <div>
-                    <div className="bg-slate-900 text-white font-extrabold text-xs px-3 py-1 tracking-wider inline-block rounded mb-1">
-                      WEBDOT
-                    </div>
-                    <div className="text-[8px] text-slate-400 uppercase font-bold tracking-wider">CREATIVE TECH AGENCY</div>
+                    <img
+                      src="/assets/aistudio/webdot_539e8d2d.png"
+                      alt="WEBDot Agency Logo"
+                      className="h-10 w-auto object-contain select-none pointer-events-none"
+                    />
                   </div>
-                  <div className="text-right text-[8px] text-slate-500 space-y-0.5">
+                  <div className="text-right text-[8px] text-slate-500 space-y-0.5 shrink-0">
                     <div className="font-bold text-slate-800">WEBDOT CREATIVE AGENCY</div>
                     <div>hello@webdot.agency</div>
                     <div>https://webdot.agency</div>

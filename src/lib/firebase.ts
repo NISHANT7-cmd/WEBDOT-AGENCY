@@ -1,5 +1,5 @@
 import { initializeApp } from "firebase/app";
-import { getFirestore, doc, getDocFromServer } from "firebase/firestore";
+import { initializeFirestore, doc, getDocFromServer } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
 import firebaseAppletConfig from "../../firebase-applet-config.json";
 
@@ -19,8 +19,12 @@ const app = initializeApp(firebaseConfig);
 // Initialize Auth
 export const auth = getAuth(app);
 
-// Initialize Firestore targeting our custom database ID
-export const db = getFirestore(app, firebaseAppletConfig.firestoreDatabaseId);
+// Initialize Firestore targeting our custom database ID with automatic long-polling fallback
+export const db = initializeFirestore(
+  app,
+  { experimentalAutoDetectLongPolling: true },
+  firebaseAppletConfig.firestoreDatabaseId
+);
 
 export enum OperationType {
   CREATE = "create",

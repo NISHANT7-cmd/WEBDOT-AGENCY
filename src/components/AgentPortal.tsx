@@ -432,8 +432,12 @@ export default function AgentPortal({ onNavigateHome, categories }: AgentPortalP
       <div className="border-b border-white/10 bg-[#0a0d18]/90 backdrop-blur-md sticky top-0 z-40">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex justify-between items-center">
           <div className="flex items-center gap-3 cursor-pointer" onClick={onNavigateHome}>
-            <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center text-primary font-bold">
-              WD
+            <div className="w-9 h-9 rounded-xl bg-white border border-white/15 flex items-center justify-center p-1 shadow-lg shadow-primary/15 shrink-0">
+              <img
+                src="/assets/aistudio/web_9c82c5a3.png"
+                alt="WEBDot Logo"
+                className="w-full h-full object-contain select-none pointer-events-none"
+              />
             </div>
             <div>
               <div className="text-xs font-mono font-bold text-primary tracking-wider uppercase flex items-center gap-1.5">

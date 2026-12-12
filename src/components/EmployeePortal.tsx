@@ -286,15 +286,58 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
       console.warn('Live quotations listener fallback:', err);
     });
 
+    // Real-time projects listener so lifecycle phase & commission approval updates appear immediately
+    const projsQuery = query(collection(db, 'employee_projects'), where('employeeId', '==', empId));
+    const unsubProjs = onSnapshot(projsQuery, (snap) => {
+      const liveProjs: EmployeeProject[] = [];
+      snap.forEach((pDoc) => liveProjs.push({ ...(pDoc.data() as EmployeeProject), id: pDoc.id }));
+      liveProjs.sort((a, b) => new Date(b.lastUpdated).getTime() - new Date(a.lastUpdated).getTime());
+      setMyProjects(liveProjs);
+      try {
+        localStorage.setItem(`webdot_emp_projs_${empId}`, JSON.stringify(liveProjs));
+      } catch {}
+    }, (err) => {
+      console.warn('Live projects listener fallback:', err);
+    });
+
+    // Real-time employee profile listener so wallet & earnings update immediately on commission approval
+    const unsubProfile = onSnapshot(doc(db, 'employees', empId), (docSnap) => {
+      if (docSnap.exists()) {
+        const refreshed = { id: docSnap.id, ...docSnap.data() } as EmployeeProfile;
+        setCurrentEmployee(refreshed);
+        try {
+          localStorage.setItem('webdot_employee_session', JSON.stringify(refreshed));
+        } catch {}
+      }
+    }, (err) => {
+      console.warn('Live employee profile listener fallback:', err);
+    });
+
+    // Real-time notifications listener
+    const notifsQuery = query(collection(db, 'notifications'), where('employeeId', '==', empId));
+    const unsubNotifs = onSnapshot(notifsQuery, (snap) => {
+      const liveNotifs: EmployeeNotification[] = [];
+      snap.forEach((nDoc) => liveNotifs.push({ ...(nDoc.data() as EmployeeNotification), id: nDoc.id }));
+      liveNotifs.sort((a, b) => new Date(b.timestamp || '').getTime() - new Date(a.timestamp || '').getTime());
+      setNotifications(liveNotifs);
+    }, (err) => {
+      console.warn('Live notifications listener fallback:', err);
+    });
+
     const handleSyncEvents = () => fetchEmployeeData(empId);
     window.addEventListener('deal_updated', handleSyncEvents);
     window.addEventListener('quotation_updated', handleSyncEvents);
+    window.addEventListener('employee_updated', handleSyncEvents);
 
     return () => {
       unsubDeals();
       unsubQuotes();
+      unsubProjs();
+      unsubProfile();
+      unsubNotifs();
       window.removeEventListener('deal_updated', handleSyncEvents);
       window.removeEventListener('quotation_updated', handleSyncEvents);
+      window.removeEventListener('employee_updated', handleSyncEvents);
     };
   }, [currentEmployee?.id]);
 
@@ -998,12 +1041,14 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
           <div className="flex items-center gap-3">
             <div 
               onClick={onNavigateHome}
-              className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-500 to-cyan-500 p-0.5 cursor-pointer shadow-lg shadow-emerald-500/20 shrink-0"
+              className="w-9 h-9 rounded-xl bg-white p-1 cursor-pointer shadow-lg shadow-primary/20 border border-white/10 flex items-center justify-center shrink-0 hover:scale-105 transition-transform"
               title="Return to Public Website"
             >
-              <div className="w-full h-full bg-[#070a14] rounded-[10px] flex items-center justify-center font-display font-black text-xs text-emerald-400">
-                WD
-              </div>
+              <img
+                src="/assets/aistudio/web_9c82c5a3.png"
+                alt="WEBDot Logo"
+                className="w-full h-full object-contain select-none pointer-events-none"
+              />
             </div>
 
             <div>
@@ -2470,12 +2515,16 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
                       <div className="absolute top-0 right-0 bg-secondary px-3 py-1 text-[8px] font-mono font-bold text-background uppercase rounded-bl-xl flex items-center gap-1">
                         <Sparkle className="w-2.5 h-2.5" /> LIVE PDF PREVIEW
                       </div>
-                      <div className="flex justify-between items-start border-b-2 border-slate-900 pb-3 pt-2">
+                      <div className="flex justify-between items-start border-b-2 border-slate-900 pb-3 pt-2 gap-3">
                         <div>
-                          <div className="bg-slate-900 text-white font-extrabold text-xs px-3 py-1 rounded inline-block">WEBDOT</div>
+                          <img
+                            src="/assets/aistudio/webdot_539e8d2d.png"
+                            alt="WEBDot Agency Logo"
+                            className="h-9 w-auto object-contain select-none pointer-events-none"
+                          />
                           <div className="text-[8px] text-slate-400 font-bold mt-1">PREPARED BY {currentEmployee.name.toUpperCase()}</div>
                         </div>
-                        <div className="text-right text-[8px] text-slate-500">
+                        <div className="text-right text-[8px] text-slate-500 shrink-0">
                           <div className="font-bold text-slate-800">WEBDOT AGENCY</div>
                           <div>Valid Until: {quoteValidUntil}</div>
                         </div>
@@ -3227,6 +3276,15 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
                         <div>
                           <div className="text-[9px] text-on-surface-variant uppercase">Your 10% Commission</div>
                           <div className="font-bold text-emerald-400 mt-0.5">₹{(proj.commissionAmount ?? 0).toLocaleString()}</div>
+                          <div className={`text-[9px] font-bold mt-0.5 ${
+                            proj.commissionStatus === 'Approved' || proj.commissionStatus === 'Paid'
+                              ? 'text-emerald-400'
+                              : 'text-amber-400'
+                          }`}>
+                            {proj.commissionStatus === 'Approved' || proj.commissionStatus === 'Paid'
+                              ? 'Approved & Credited'
+                              : proj.commissionStatus}
+                          </div>
                         </div>
                       </div>
 

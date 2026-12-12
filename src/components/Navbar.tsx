@@ -1,7 +1,5 @@
 import React from 'react';
 import { ArrowUpRight, Mail, Phone, MessageSquare } from 'lucide-react';
-// @ts-ignore
-import webdotLogo from '../assets/images/web.jpg';
 
 interface NavbarProps {
   currentView: 'website' | 'command' | 'agent';
@@ -18,18 +16,11 @@ export default function Navbar({ currentView, onNavigate, onBookConsultation, is
           onClick={() => onNavigate('website')} 
           className="cursor-pointer flex items-center gap-3 group"
         >
-          <div className="w-8 h-8 sm:w-9 sm:h-9 bg-white rounded-xl overflow-hidden flex items-center justify-center p-0.5 shadow-lg shadow-primary/15 group-hover:scale-105 transition-all duration-300 border border-white/10">
+          <div className="w-8 h-8 sm:w-9 sm:h-9 bg-white rounded-xl overflow-hidden flex items-center justify-center p-1 shadow-lg shadow-primary/15 group-hover:scale-105 transition-all duration-300 border border-white/10">
             <img 
-              src={webdotLogo || "/web.png"} 
-              onError={(e) => {
-                const target = e.currentTarget;
-                if (target.src !== window.location.origin + "/web.png") {
-                  target.src = "/web.png";
-                }
-              }}
+              src="/assets/aistudio/web_9c82c5a3.png" 
               alt="WEBDot Logo" 
               className="w-full h-full object-contain select-none pointer-events-none"
-              referrerPolicy="no-referrer"
             />
           </div>
           <span className="text-base sm:text-lg font-display font-black tracking-widest text-on-surface uppercase group-hover:text-primary transition-colors duration-300">

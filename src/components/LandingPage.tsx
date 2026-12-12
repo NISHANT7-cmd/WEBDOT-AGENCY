@@ -1,8 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowUpRight, Check, Briefcase, Layers, Send, Star, User, Sparkles, AlertCircle, Quote, Phone, MessageSquare, Mail } from 'lucide-react';
-// @ts-ignore
-import webdotLogo from '../assets/images/web.jpg';
 import { Project, Testimonial, Inquiry } from '../types';
 import { resolveProjectImage } from '../utils/imageResolver';
 
@@ -893,15 +891,9 @@ export default function LandingPage({
             
             {/* Logo and Brand Name */}
             <div className="flex flex-col items-center space-y-3">
-              <div className="w-14 h-14 bg-white rounded-2xl overflow-hidden flex items-center justify-center p-1 shadow-xl shadow-primary/15 border border-white/10 hover:scale-105 transition-transform duration-300">
+              <div className="w-14 h-14 bg-white rounded-2xl overflow-hidden flex items-center justify-center p-1.5 shadow-xl shadow-primary/15 border border-white/10 hover:scale-105 transition-transform duration-300">
                 <img 
-                  src={webdotLogo || "/web.png"} 
-                  onError={(e) => {
-                    const target = e.currentTarget;
-                    if (target.src !== window.location.origin + "/web.png") {
-                      target.src = "/web.png";
-                    }
-                  }}
+                  src="/assets/aistudio/web_9c82c5a3.png" 
                   alt="WEBDot Logo" 
                   className="w-full h-full object-contain select-none pointer-events-none" 
                 />
