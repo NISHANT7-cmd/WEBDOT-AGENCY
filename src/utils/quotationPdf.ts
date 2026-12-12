@@ -217,7 +217,7 @@ function drawCornerDecorationsAndFooter(
   doc.line(26, footerY - 1, 56, footerY - 1);
   doc.line(154, footerY - 1, 195, footerY - 1);
 
-  doc.setFont('helvetica', 'boldoblique');
+  doc.setFont('helvetica', 'bolditalic');
   doc.setFontSize(7.5);
   doc.setTextColor(...navy);
   doc.text("LET'S BUILD SOMETHING EXTRAORDINARY TOGETHER", 105, footerY, { align: 'center' });
@@ -434,6 +434,17 @@ export async function generateQuotationPDF(quotation: Quotation): Promise<void> 
   y += tableHeaderH;
 
   const items = quotation.items && quotation.items.length > 0 ? quotation.items : [];
+  const itemsSubtotal = items.reduce((sum, item) => sum + Math.max(0, Number(item.amount) || 0), 0);
+  const rawDiscount = Math.max(0, Number(quotation.discount || 0));
+  const inferredSubtotal = itemsSubtotal > 0
+    ? itemsSubtotal
+    : Math.max(0, Number(quotation.totalAmount || 0)) + rawDiscount;
+  const grossSubtotal = Math.max(0, Number(quotation.subtotalAmount ?? inferredSubtotal));
+  const discountVal = Math.min(rawDiscount, grossSubtotal);
+  const netTotal = discountVal > 0
+    ? Math.max(0, grossSubtotal - discountVal)
+    : Math.max(0, Number(quotation.totalAmount ?? grossSubtotal));
+
   items.forEach((item, index) => {
     const wrappedDesc = doc.splitTextToSize(item.description || '-', 126);
     const rowHeight = Math.max(9, wrappedDesc.length * 4.4 + 4.5);
@@ -464,6 +475,40 @@ export async function generateQuotationPDF(quotation: Quotation): Promise<void> 
     y += rowHeight;
   });
 
+  // Subtotal & Discount Allowed breakdown rows (rendered whenever a discount is applied)
+  if (discountVal > 0) {
+    const subRowH = 9;
+    ensureSpace(subRowH * 2 + 18);
+
+    // Subtotal (Gross)
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(...cardBorder);
+    doc.setLineWidth(0.25);
+    doc.rect(15, y, 180, subRowH, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.6);
+    doc.setTextColor(...mutedText);
+    doc.text('Subtotal (One-Time Scope)', 20, y + 5.8);
+    doc.setTextColor(...navy);
+    doc.text(formatPdfCurrency(grossSubtotal, currency), 190, y + 5.8, { align: 'right' });
+    y += subRowH;
+
+    // Discount Allowed
+    const emeraldText: [number, number, number] = [4, 120, 87]; // #047857
+    doc.setFillColor(240, 253, 244); // #f0fdf4
+    doc.setDrawColor(187, 247, 208); // #bbf7d0
+    doc.setLineWidth(0.28);
+    doc.rect(15, y, 180, subRowH, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.8);
+    doc.setTextColor(...emeraldText);
+    doc.text('Discount Allowed', 20, y + 5.8);
+    doc.text(`- ${formatPdfCurrency(discountVal, currency)}`, 190, y + 5.8, { align: 'right' });
+    y += subRowH;
+  }
+
   // Total One-Time Development Summary Footer Band
   const summaryH = 15.5;
   ensureSpace(summaryH + 4);
@@ -487,20 +532,30 @@ export async function generateQuotationPDF(quotation: Quotation): Promise<void> 
   doc.text('TOTAL ONE-TIME DEVELOPMENT BUDGET', 79, y + 6.5, { align: 'center' });
 
   doc.setFont('helvetica', 'italic');
-  doc.setFontSize(7.6);
+  doc.setFontSize(7.4);
   doc.setTextColor(...mutedText);
-  doc.text('(One-time payment for website design, development & deployment)', 79, y + 11.3, { align: 'center' });
+  doc.text(
+    discountVal > 0
+      ? '(Net one-time payment after discount for design, development & deployment)'
+      : '(One-time payment for website design, development & deployment)',
+    79,
+    y + 11.3,
+    { align: 'center' }
+  );
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13.5);
   doc.setTextColor(...royalBlue);
-  doc.text(formatPdfCurrency(quotation.totalAmount, currency), 169, y + 9.6, { align: 'center' });
+  doc.text(formatPdfCurrency(netTotal, currency), 169, y + 9.6, { align: 'center' });
 
   y += summaryH + 10;
 
   // 6. PAYMENT MILESTONES & SCHEDULE (WITH VERTICAL TIMELINE RAIL)
   const milestones = quotation.paymentMilestones || [];
   if (milestones.length > 0) {
+    const rawMilestonesSum = milestones.reduce((s, m) => s + (Number(m.amount) || 0), 0);
+    const shouldRecalcMilestones = discountVal > 0 && Math.abs(rawMilestonesSum - netTotal) > 5;
+
     ensureSpace(22);
     drawSectionAccent(doc, 15, y - 4, 5, royalBlue);
     doc.setFont('helvetica', 'bold');
@@ -543,13 +598,17 @@ export async function generateQuotationPDF(quotation: Quotation): Promise<void> 
       doc.setTextColor(...navy);
       doc.text(`${milestone.label} (${milestone.percentage}%)`, 29.5, y);
 
+      const effectiveMilestoneAmt = shouldRecalcMilestones
+        ? Math.round((netTotal * (Number(milestone.percentage) || 0)) / 100)
+        : Number(milestone.amount || 0);
+
       // Right-aligned soft-blue pill box for milestone amount
       doc.setFillColor(...softBlueHeader);
       doc.roundedRect(156, y - 4.2, 39, 7.2, 1.8, 1.8, 'F');
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9);
       doc.setTextColor(...royalBlue);
-      doc.text(formatPdfCurrency(milestone.amount, currency), 175.5, y + 0.4, { align: 'center' });
+      doc.text(formatPdfCurrency(effectiveMilestoneAmt, currency), 175.5, y + 0.4, { align: 'center' });
 
       // Description
       y += 4.3;

@@ -1058,6 +1058,7 @@ export default function AdminCommandDashboard({
   const [quoteNotes, setQuoteNotes] = useState('');
   const [quoteStatus, setQuoteStatus] = useState<'draft' | 'sent' | 'accepted' | 'expired'>('draft');
   const [quoteCurrency, setQuoteCurrency] = useState<'USD' | 'INR'>('USD');
+  const [quoteDiscount, setQuoteDiscount] = useState<number>(0);
   const [quoteYearlyHostingFee, setQuoteYearlyHostingFee] = useState<number>(240);
   const [quoteYearlyHostingLabel, setQuoteYearlyHostingLabel] = useState('Annual Cloud Hosting, SSL & Website Continuation Fee');
   const [quoteYearlyHostingNotes, setQuoteYearlyHostingNotes] = useState(
@@ -1065,14 +1066,16 @@ export default function AdminCommandDashboard({
   );
 
   const totalQuoteAmount = quoteItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+  const clampedQuoteDiscount = Math.min(Math.max(0, Number(quoteDiscount) || 0), totalQuoteAmount);
+  const finalQuoteTotal = Math.max(0, totalQuoteAmount - clampedQuoteDiscount);
 
-  // Automatically sync milestone amounts whenever totalQuoteAmount or percentages change
+  // Automatically sync milestone amounts whenever finalQuoteTotal or percentages change
   React.useEffect(() => {
     setQuoteMilestones(prev => prev.map(m => ({
       ...m,
-      amount: Math.round((totalQuoteAmount * (Number(m.percentage) || 0)) / 100)
+      amount: Math.round((finalQuoteTotal * (Number(m.percentage) || 0)) / 100)
     })));
-  }, [totalQuoteAmount]);
+  }, [finalQuoteTotal]);
 
   const resetQuotationForm = () => {
     setIsEditingQuotation(false);
@@ -1088,6 +1091,7 @@ export default function AdminCommandDashboard({
     setQuoteValidUntil(expiry.toISOString().split('T')[0]);
 
     setQuoteCurrency('USD');
+    setQuoteDiscount(0);
     setQuoteItems([
       { description: 'UX/UI High-Fidelity Interactive Wireframing & Prototyping', amount: 3500 },
       { description: 'Responsive Frontend Interface Development (React + Tailwind CSS)', amount: 4800 },
@@ -1123,6 +1127,7 @@ export default function AdminCommandDashboard({
     setQuoteDate(q.date);
     setQuoteValidUntil(q.validUntil);
     setQuoteCurrency(q.currency || 'USD');
+    setQuoteDiscount(Math.max(0, Number(q.discount || 0)));
     setQuoteItems(q.items);
     setQuoteMilestones(q.paymentMilestones);
     setQuoteTerms(q.terms);
@@ -1159,10 +1164,12 @@ export default function AdminCommandDashboard({
       items: quoteItems,
       paymentMilestones: quoteMilestones.map(m => ({
         ...m,
-        amount: Math.round((totalQuoteAmount * (Number(m.percentage) || 0)) / 100)
+        amount: Math.round((finalQuoteTotal * (Number(m.percentage) || 0)) / 100)
       })),
       terms: quoteTerms,
-      totalAmount: totalQuoteAmount,
+      subtotalAmount: totalQuoteAmount,
+      discount: clampedQuoteDiscount,
+      totalAmount: finalQuoteTotal,
       yearlyHostingFee: Number(quoteYearlyHostingFee) || 0,
       yearlyHostingLabel: quoteYearlyHostingLabel,
       yearlyHostingNotes: quoteYearlyHostingNotes,
@@ -1176,9 +1183,9 @@ export default function AdminCommandDashboard({
     resetQuotationForm();
   };
 
-  const handleDownloadQuotationPDF = (quotation: Quotation) => {
+  const handleDownloadQuotationPDF = async (quotation: Quotation) => {
     try {
-      generateQuotationPDF(quotation);
+      await generateQuotationPDF(quotation);
       onAddLog(`PDF_GENERATED: Downloaded quotation PDF for '${quotation.clientName}'.`);
     } catch (pdfErr) {
       console.error("Failed to generate PDF:", pdfErr);
@@ -3365,6 +3372,11 @@ export default function AdminCommandDashboard({
                           <td className="p-4 font-mono text-on-surface-variant">{q.validUntil}</td>
                           <td className="p-4 font-mono">
                             <div className="font-bold text-secondary">{formatUiCurrency(q.totalAmount ?? 0, qCurr)} <span className="text-[9px] text-on-surface-variant font-normal">one-time</span></div>
+                            {Number(q.discount || 0) > 0 && (
+                              <div className="text-[10px] text-amber-400 font-semibold mt-0.5">
+                                Discount: -{formatUiCurrency(Number(q.discount), qCurr)}
+                              </div>
+                            )}
                             <div className="text-[10px] text-emerald-400 font-semibold mt-0.5">
                               + {formatUiCurrency(qHosting, qCurr)}/yr hosting
                             </div>
@@ -3564,11 +3576,7 @@ export default function AdminCommandDashboard({
                           value={item.description}
                           onChange={(e) => {
                             const val = e.target.value;
-                            setQuoteItems(prev => {
-                              const c = [...prev];
-                              c[index].description = val;
-                              return c;
-                            });
+                            setQuoteItems(prev => prev.map((it, i) => (i === index ? { ...it, description: val } : it)));
                           }}
                           placeholder="Deliverable details"
                           className="flex-1 bg-[#050811] border border-white/10 rounded-xl px-3.5 py-2 text-xs text-on-surface focus:border-primary focus:outline-none transition-all"
@@ -3582,11 +3590,7 @@ export default function AdminCommandDashboard({
                             value={item.amount}
                             onChange={(e) => {
                               const val = parseInt(e.target.value) || 0;
-                              setQuoteItems(prev => {
-                                const c = [...prev];
-                                c[index].amount = val;
-                                return c;
-                              });
+                              setQuoteItems(prev => prev.map((it, i) => (i === index ? { ...it, amount: val } : it)));
                             }}
                             className="w-full bg-transparent border-none outline-none text-xs text-on-surface font-mono p-0 focus:ring-0"
                           />
@@ -3602,6 +3606,36 @@ export default function AdminCommandDashboard({
                         )}
                       </div>
                     ))}
+                  </div>
+
+                  {/* Discount Allowed & Net Total */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-2xl bg-emerald-500/5 border border-emerald-500/20 mt-2">
+                    <div className="space-y-1">
+                      <label className="text-2xs font-mono text-on-surface-variant uppercase tracking-wider font-bold">Gross Subtotal</label>
+                      <div className="bg-[#050811] border border-white/10 rounded-xl px-3.5 py-2 text-xs text-on-surface font-mono font-bold">
+                        {formatUiCurrency(totalQuoteAmount, quoteCurrency)}
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-2xs font-mono text-emerald-300 uppercase tracking-wider font-bold">Discount Allowed ({quoteCurrency === 'INR' ? '₹' : '$'})</label>
+                      <div className="flex items-center gap-1 bg-[#050811] border border-emerald-500/30 rounded-xl px-3 py-2">
+                        <span className="text-xs text-emerald-400 font-mono">{quoteCurrency === 'INR' ? '₹' : '$'}</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={totalQuoteAmount}
+                          value={quoteDiscount}
+                          onChange={(e) => setQuoteDiscount(Math.max(0, parseInt(e.target.value) || 0))}
+                          className="w-full bg-transparent border-none outline-none text-xs text-emerald-300 font-mono font-bold p-0 focus:ring-0"
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-2xs font-mono text-primary uppercase tracking-wider font-bold">Net One-Time Budget</label>
+                      <div className="bg-[#0a1224] border border-primary/30 rounded-xl px-3.5 py-2 text-xs text-primary font-mono font-black">
+                        {formatUiCurrency(finalQuoteTotal, quoteCurrency)}
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -3649,11 +3683,7 @@ export default function AdminCommandDashboard({
                             value={m.label}
                             onChange={(e) => {
                               const val = e.target.value;
-                              setQuoteMilestones(prev => {
-                                const c = [...prev];
-                                c[index].label = val;
-                                return c;
-                              });
+                              setQuoteMilestones(prev => prev.map((it, i) => (i === index ? { ...it, label: val } : it)));
                             }}
                             placeholder="Milestone Phase Name (e.g. Commencement Retainer)"
                             className="flex-1 bg-[#050811] border border-white/10 rounded-xl px-3.5 py-1.5 text-xs text-on-surface font-semibold focus:border-primary focus:outline-none transition-all"
@@ -3667,11 +3697,7 @@ export default function AdminCommandDashboard({
                               value={m.percentage}
                               onChange={(e) => {
                                 const val = parseInt(e.target.value) || 0;
-                                setQuoteMilestones(prev => {
-                                  const c = [...prev];
-                                  c[index].percentage = val;
-                                  return c;
-                                });
+                                setQuoteMilestones(prev => prev.map((it, i) => (i === index ? { ...it, percentage: val } : it)));
                               }}
                               className="w-full bg-transparent border-none outline-none text-xs text-on-surface font-mono text-right p-0 focus:ring-0"
                             />
@@ -3696,11 +3722,7 @@ export default function AdminCommandDashboard({
                           value={m.description}
                           onChange={(e) => {
                             const val = e.target.value;
-                            setQuoteMilestones(prev => {
-                              const c = [...prev];
-                              c[index].description = val;
-                              return c;
-                            });
+                            setQuoteMilestones(prev => prev.map((it, i) => (i === index ? { ...it, description: val } : it)));
                           }}
                           placeholder="Describe structural criteria (e.g., clearance of retainer before kick-off)"
                           className="w-full bg-[#050811]/80 border border-white/5 rounded-lg px-3 py-1 text-xs text-on-surface-variant focus:outline-none"
@@ -3736,11 +3758,7 @@ export default function AdminCommandDashboard({
                           value={term}
                           onChange={(e) => {
                             const val = e.target.value;
-                            setQuoteTerms(prev => {
-                              const c = [...prev];
-                              c[index] = val;
-                              return c;
-                            });
+                            setQuoteTerms(prev => prev.map((it, i) => (i === index ? val : it)));
                           }}
                           placeholder="Enter legal/operational condition"
                           className="flex-1 bg-[#050811] border border-white/10 rounded-xl px-3.5 py-1.5 text-xs text-on-surface-variant focus:border-primary focus:outline-none transition-all"
@@ -3939,12 +3957,28 @@ export default function AdminCommandDashboard({
                       </div>
                     ))}
                   </div>
+                  {clampedQuoteDiscount > 0 && (
+                    <div className="divide-y divide-slate-100 border-t border-slate-200 text-[8.5px]">
+                      <div className="px-3 py-1.5 flex justify-between items-center bg-slate-50 text-slate-600 font-semibold">
+                        <span>Subtotal (One-Time Scope)</span>
+                        <span className="font-mono tabular-nums text-[#0b2545]">{formatUiCurrency(totalQuoteAmount, quoteCurrency)}</span>
+                      </div>
+                      <div className="px-3 py-1.5 flex justify-between items-center bg-emerald-50 text-emerald-700 font-bold">
+                        <span>Discount Allowed</span>
+                        <span className="font-mono tabular-nums">-{formatUiCurrency(clampedQuoteDiscount, quoteCurrency)}</span>
+                      </div>
+                    </div>
+                  )}
                   <div className="bg-[#e8f1fd] border-t border-blue-200 px-3 py-2.5 flex justify-between items-center gap-2">
                     <div>
                       <span className="font-bold text-[#0b2545] text-[8.5px] block">TOTAL ONE-TIME DEVELOPMENT BUDGET</span>
-                      <span className="text-[7px] text-slate-600 italic">(One-time payment for design, development &amp; deployment)</span>
+                      <span className="text-[7px] text-slate-600 italic">
+                        {clampedQuoteDiscount > 0
+                          ? '(Net one-time payment after discount for design, development & deployment)'
+                          : '(One-time payment for design, development & deployment)'}
+                      </span>
                     </div>
-                    <span className="font-mono tabular-nums font-extrabold text-[#124ea3] text-xs shrink-0">{formatUiCurrency(totalQuoteAmount ?? 0, quoteCurrency)}</span>
+                    <span className="font-mono tabular-nums font-extrabold text-[#124ea3] text-xs shrink-0">{formatUiCurrency(finalQuoteTotal ?? 0, quoteCurrency)}</span>
                   </div>
                 </div>
 
@@ -3956,7 +3990,7 @@ export default function AdminCommandDashboard({
                   </div>
                   <div className="space-y-2 text-[8px] pl-2 border-l border-blue-200 ml-1">
                     {quoteMilestones.map((milestone, idx) => {
-                      const calculatedAmt = Math.round((totalQuoteAmount * (Number(milestone.percentage) || 0)) / 100);
+                      const calculatedAmt = Math.round((finalQuoteTotal * (Number(milestone.percentage) || 0)) / 100);
                       return (
                         <div key={idx} className="relative pl-3 flex justify-between items-start gap-2">
                           <span className="absolute -left-[4.5px] top-1 w-2 h-2 rounded-full bg-[#124ea3]"></span>
@@ -4031,10 +4065,12 @@ export default function AdminCommandDashboard({
                         items: quoteItems,
                         paymentMilestones: quoteMilestones.map(m => ({
                           ...m,
-                          amount: Math.round((totalQuoteAmount * (Number(m.percentage) || 0)) / 100)
+                          amount: Math.round((finalQuoteTotal * (Number(m.percentage) || 0)) / 100)
                         })),
                         terms: quoteTerms,
-                        totalAmount: totalQuoteAmount,
+                        subtotalAmount: totalQuoteAmount,
+                        discount: clampedQuoteDiscount,
+                        totalAmount: finalQuoteTotal,
                         yearlyHostingFee: Number(quoteYearlyHostingFee) || 0,
                         yearlyHostingLabel: quoteYearlyHostingLabel,
                         yearlyHostingNotes: quoteYearlyHostingNotes,

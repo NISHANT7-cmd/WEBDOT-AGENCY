@@ -159,6 +159,7 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
     return d.toISOString().split('T')[0];
   });
   const [quoteCurrency, setQuoteCurrency] = useState<'USD' | 'INR'>('INR');
+  const [quoteDiscount, setQuoteDiscount] = useState<number>(0);
   const [quoteItems, setQuoteItems] = useState<QuotationItem[]>([
     { description: 'Custom UI/UX Design & Responsive Website Architecture (One-Time)', amount: 25000 },
     { description: 'Frontend + Backend Integration, Contact Forms & SEO Setup (One-Time)', amount: 30000 }
@@ -634,6 +635,8 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
 
   // Quotation Management Handlers
   const totalQuoteAmount = quoteItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+  const clampedQuoteDiscount = Math.min(Math.max(0, Number(quoteDiscount) || 0), totalQuoteAmount);
+  const finalQuoteTotal = Math.max(0, totalQuoteAmount - clampedQuoteDiscount);
 
   const resetQuotationForm = () => {
     setShowQuoteBuilder(false);
@@ -648,6 +651,7 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
     exp.setDate(exp.getDate() + 30);
     setQuoteValidUntil(exp.toISOString().split('T')[0]);
     setQuoteCurrency('INR');
+    setQuoteDiscount(0);
     setQuoteItems([
       { description: 'Custom UI/UX Design & Responsive Website Architecture (One-Time)', amount: 25000 },
       { description: 'Frontend + Backend Integration, Contact Forms & SEO Setup (One-Time)', amount: 30000 }
@@ -682,6 +686,7 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
     setQuoteDate(q.date);
     setQuoteValidUntil(q.validUntil);
     setQuoteCurrency(q.currency || 'INR');
+    setQuoteDiscount(Math.max(0, Number(q.discount || 0)));
     setQuoteItems(q.items || []);
     setQuoteMilestones(q.paymentMilestones || []);
     setQuoteTerms(q.terms || []);
@@ -725,10 +730,12 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
       items: quoteItems,
       paymentMilestones: quoteMilestones.map(m => ({
         ...m,
-        amount: Math.round((totalQuoteAmount * (Number(m.percentage) || 0)) / 100)
+        amount: Math.round((finalQuoteTotal * (Number(m.percentage) || 0)) / 100)
       })),
       terms: quoteTerms,
-      totalAmount: totalQuoteAmount,
+      subtotalAmount: totalQuoteAmount,
+      discount: clampedQuoteDiscount,
+      totalAmount: finalQuoteTotal,
       yearlyHostingFee: Number(quoteYearlyHostingFee) || 0,
       yearlyHostingLabel: quoteYearlyHostingLabel.trim(),
       yearlyHostingNotes: quoteYearlyHostingNotes.trim(),
@@ -780,13 +787,19 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
   };
 
   const handleUseQuotationForDeal = (q: Quotation) => {
+    const itemsSum = (q.items || []).reduce((s, it) => s + (Number(it.amount) || 0), 0);
+    const quoteDiscount = Math.max(0, Number(q.discount || 0));
+    const grossVal = q.subtotalAmount ?? (itemsSum > 0 ? itemsSum : Number(q.totalAmount || 0) + quoteDiscount);
+    const netVal = Math.max(0, grossVal - quoteDiscount);
+
     setSelectedQuotationId(q.id);
     setClientName(q.clientName || '');
     setCompanyName(q.clientCompany || '');
     setEmail(q.clientEmail || '');
-    setTotalProjectValue(q.totalAmount || '');
+    setTotalProjectValue(grossVal);
+    setDiscount(quoteDiscount);
     setYearlyHostingFee(q.yearlyHostingFee ?? 4999);
-    setAdvanceReceived(Math.round((q.totalAmount || 0) * 0.4));
+    setAdvanceReceived(Math.round(netVal * 0.4));
     setPaymentNotes(`Linked to Commercial Quotation ${q.id} (${q.projectName})`);
     setCreatedDealShareInfo(null);
     setDealSuccessMsg('');
@@ -803,7 +816,9 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
     setDealErrorMsg('');
     setCreatedDealShareInfo(null);
 
-    const finalVal = Number(totalProjectValue) - Number(discount || 0);
+    const grossVal = Math.max(0, Number(totalProjectValue || 0));
+    const safeDiscount = Math.min(Math.max(0, Number(discount || 0)), grossVal);
+    const finalVal = Math.max(0, grossVal - safeDiscount);
 
     if (!srNumber.trim() || !clientName.trim() || !companyName.trim() || !phone.trim() || !totalProjectValue) {
       setDealErrorMsg('Please complete all required fields (SR Number, Client Name, Company, Phone, Total Value).');
@@ -841,8 +856,8 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
       website: website.trim(),
       
       projectType: projectType,
-      totalProjectValue: Number(totalProjectValue),
-      discount: Number(discount || 0),
+      totalProjectValue: grossVal,
+      discount: safeDiscount,
       finalAmount: finalVal,
       
       advanceReceived: Number(advanceReceived || 0),
@@ -870,15 +885,36 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
     mirrorToSupabase('sales_deals', newDeal);
 
     if (selectedQuotationId) {
-      try {
-        await updateDoc(doc(db, 'quotations', selectedQuotationId), {
-          linkedDealId: dealId,
-          status: 'sent'
-        });
-      } catch {}
       const linkedQ = myQuotations.find(q => q.id === selectedQuotationId);
+      const quoteItemsSubtotal = linkedQ?.items?.reduce((s, it) => s + (Number(it.amount) || 0), 0) || grossVal;
+      const updatedMilestones = linkedQ?.paymentMilestones?.map(m => ({
+        ...m,
+        amount: Math.round((finalVal * (Number(m.percentage) || 0)) / 100)
+      }));
+
+      const quotePatch: Partial<Quotation> = {
+        linkedDealId: dealId,
+        status: 'sent',
+        subtotalAmount: quoteItemsSubtotal,
+        discount: safeDiscount,
+        totalAmount: finalVal,
+        ...(updatedMilestones ? { paymentMilestones: updatedMilestones } : {})
+      };
+
+      try {
+        await updateDoc(doc(db, 'quotations', selectedQuotationId), quotePatch);
+      } catch {}
+
       if (linkedQ) {
-        mirrorToSupabase('quotations', { ...linkedQ, linkedDealId: dealId, status: 'sent' });
+        const mergedQuote: Quotation = { ...linkedQ, ...quotePatch };
+        mirrorToSupabase('quotations', mergedQuote);
+        setMyQuotations(prev => prev.map(q => (q.id === selectedQuotationId ? mergedQuote : q)));
+        try {
+          const existingQuotes: Quotation[] = JSON.parse(localStorage.getItem('webdot_quotations') || '[]');
+          const nextQuotes = existingQuotes.map(q => (q.id === selectedQuotationId ? mergedQuote : q));
+          localStorage.setItem('webdot_quotations', JSON.stringify(nextQuotes));
+        } catch {}
+        window.dispatchEvent(new Event('quotation_updated'));
       }
     }
 
@@ -2183,7 +2219,12 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
                                   </td>
                                   <td className="p-4 text-on-surface font-medium">{q.projectName}</td>
                                   <td className="p-4 font-mono font-bold text-white">
-                                    {formatUiCurrency(q.totalAmount ?? 0, curr)}
+                                    <div>{formatUiCurrency(q.totalAmount ?? 0, curr)}</div>
+                                    {Number(q.discount || 0) > 0 && (
+                                      <div className="text-[10px] text-emerald-400 font-normal">
+                                        Discount: -{formatUiCurrency(Number(q.discount), curr)}
+                                      </div>
+                                    )}
                                   </td>
                                   <td className="p-4 font-mono font-bold text-emerald-400">
                                     {formatUiCurrency(hostFee, curr)}/yr
@@ -2211,7 +2252,14 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
                                       </button>
                                       <button
                                         type="button"
-                                        onClick={() => generateQuotationPDF(q)}
+                                        onClick={async () => {
+                                          try {
+                                            await generateQuotationPDF(q);
+                                          } catch (pdfErr) {
+                                            console.error('Failed to generate quotation PDF:', pdfErr);
+                                            setQuoteErrorMsg('Could not generate Quotation PDF. Please try again.');
+                                          }
+                                        }}
                                         className="p-2 rounded-xl bg-primary/10 border border-primary/20 text-primary hover:bg-primary/20 cursor-pointer"
                                         title="Download Quotation PDF"
                                       >
@@ -2392,6 +2440,36 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
                         ))}
                       </div>
 
+                      {/* Discount Allowed & Net Summary */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-2xl bg-emerald-500/5 border border-emerald-500/20">
+                        <div className="space-y-1">
+                          <label className="text-2xs font-mono text-on-surface-variant uppercase font-bold">Scope Subtotal</label>
+                          <div className="bg-[#050811] border border-white/10 rounded-xl px-3.5 py-2 text-xs font-mono font-bold text-white">
+                            {formatUiCurrency(totalQuoteAmount, quoteCurrency)}
+                          </div>
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-2xs font-mono text-emerald-300 uppercase font-bold">Discount Allowed ({quoteCurrency === 'INR' ? '₹' : '$'})</label>
+                          <div className="flex items-center gap-1 bg-[#050811] border border-emerald-500/30 rounded-xl px-3 py-2">
+                            <span className="text-xs text-emerald-400 font-mono">{quoteCurrency === 'INR' ? '₹' : '$'}</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={totalQuoteAmount}
+                              value={quoteDiscount}
+                              onChange={(e) => setQuoteDiscount(Math.max(0, parseInt(e.target.value) || 0))}
+                              className="w-full bg-transparent text-xs text-emerald-300 font-mono font-bold outline-none"
+                            />
+                          </div>
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-2xs font-mono text-primary uppercase font-bold">Net One-Time Total</label>
+                          <div className="bg-[#0a1224] border border-primary/30 rounded-xl px-3.5 py-2 text-xs font-mono font-black text-primary">
+                            {formatUiCurrency(finalQuoteTotal, quoteCurrency)}
+                          </div>
+                        </div>
+                      </div>
+
                       {/* Milestones */}
                       <div className="space-y-2.5 pt-3 border-t border-white/5">
                         <div className="flex justify-between items-center">
@@ -2433,7 +2511,7 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
                                 <span className="text-xs text-on-surface-variant">%</span>
                               </div>
                               <span className="text-xs font-mono font-bold text-emerald-400 w-24 text-right">
-                                {formatUiCurrency(Math.round((totalQuoteAmount * (Number(m.percentage) || 0)) / 100), quoteCurrency)}
+                                {formatUiCurrency(Math.round((finalQuoteTotal * (Number(m.percentage) || 0)) / 100), quoteCurrency)}
                               </span>
                             </div>
                             <input
@@ -2563,12 +2641,26 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
                             </div>
                           ))}
                         </div>
+                        {clampedQuoteDiscount > 0 && (
+                          <div className="divide-y divide-slate-100 border-t border-slate-200 text-[8.5px]">
+                            <div className="flex justify-between px-2.5 py-1.5 bg-slate-50 text-slate-600 font-semibold">
+                              <span>Subtotal (One-Time Scope)</span>
+                              <span className="font-mono tabular-nums text-[#0b2545]">{formatUiCurrency(totalQuoteAmount, quoteCurrency)}</span>
+                            </div>
+                            <div className="flex justify-between px-2.5 py-1.5 bg-emerald-50 text-emerald-700 font-bold">
+                              <span>Discount Allowed</span>
+                              <span className="font-mono tabular-nums">-{formatUiCurrency(clampedQuoteDiscount, quoteCurrency)}</span>
+                            </div>
+                          </div>
+                        )}
                         <div className="bg-[#e8f1fd] border-t border-blue-200 px-2.5 py-2 flex justify-between items-center gap-2">
                           <div>
                             <div className="text-[8px] font-black text-[#0b2545]">TOTAL ONE-TIME DEVELOPMENT</div>
-                            <div className="text-[6.8px] text-slate-600 italic">One-time payment for build &amp; launch</div>
+                            <div className="text-[6.8px] text-slate-600 italic">
+                              {clampedQuoteDiscount > 0 ? 'Net one-time payment after discount' : 'One-time payment for build & launch'}
+                            </div>
                           </div>
-                          <div className="text-[11px] font-mono tabular-nums font-extrabold text-[#124ea3] shrink-0">{formatUiCurrency(totalQuoteAmount, quoteCurrency)}</div>
+                          <div className="text-[11px] font-mono tabular-nums font-extrabold text-[#124ea3] shrink-0">{formatUiCurrency(finalQuoteTotal, quoteCurrency)}</div>
                         </div>
                       </div>
 
@@ -2587,31 +2679,40 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
 
                       <button
                         type="button"
-                        onClick={() => generateQuotationPDF({
-                          id: editingQuoteId || 'QT-DRAFT',
-                          clientName: quoteClientName || 'Client',
-                          clientCompany: quoteClientCompany || 'Independent',
-                          clientEmail: quoteClientEmail,
-                          projectName: quoteProjectName || 'Website Project',
-                          date: quoteDate,
-                          validUntil: quoteValidUntil,
-                          currency: quoteCurrency,
-                          items: quoteItems,
-                          paymentMilestones: quoteMilestones.map(m => ({
-                            ...m,
-                            amount: Math.round((totalQuoteAmount * (Number(m.percentage) || 0)) / 100)
-                          })),
-                          terms: quoteTerms,
-                          totalAmount: totalQuoteAmount,
-                          yearlyHostingFee: Number(quoteYearlyHostingFee) || 0,
-                          yearlyHostingLabel: quoteYearlyHostingLabel,
-                          yearlyHostingNotes: quoteYearlyHostingNotes,
-                          notes: quoteNotes,
-                          status: quoteStatus,
-                          createdByEmployeeId: currentEmployee.id,
-                          createdByEmployeeName: currentEmployee.name,
-                          createdByEmployeeCode: currentEmployee.employeeCode
-                        })}
+                        onClick={async () => {
+                          try {
+                            await generateQuotationPDF({
+                              id: editingQuoteId || 'QT-DRAFT',
+                              clientName: quoteClientName || 'Client',
+                              clientCompany: quoteClientCompany || 'Independent',
+                              clientEmail: quoteClientEmail,
+                              projectName: quoteProjectName || 'Website Project',
+                              date: quoteDate,
+                              validUntil: quoteValidUntil,
+                              currency: quoteCurrency,
+                              items: quoteItems,
+                              paymentMilestones: quoteMilestones.map(m => ({
+                                ...m,
+                                amount: Math.round((finalQuoteTotal * (Number(m.percentage) || 0)) / 100)
+                              })),
+                              terms: quoteTerms,
+                              subtotalAmount: totalQuoteAmount,
+                              discount: clampedQuoteDiscount,
+                              totalAmount: finalQuoteTotal,
+                              yearlyHostingFee: Number(quoteYearlyHostingFee) || 0,
+                              yearlyHostingLabel: quoteYearlyHostingLabel,
+                              yearlyHostingNotes: quoteYearlyHostingNotes,
+                              notes: quoteNotes,
+                              status: quoteStatus,
+                              createdByEmployeeId: currentEmployee.id,
+                              createdByEmployeeName: currentEmployee.name,
+                              createdByEmployeeCode: currentEmployee.employeeCode
+                            });
+                          } catch (pdfErr) {
+                            console.error('Failed to generate draft PDF:', pdfErr);
+                            setQuoteErrorMsg('Could not generate Quotation PDF. Please try again.');
+                          }
+                        }}
                         className="w-full bg-slate-900 hover:bg-blue-600 text-white font-bold py-2.5 rounded-xl text-[10px] flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5" />
@@ -2941,7 +3042,7 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
                       <div className="space-y-1">
                         <label className="text-2xs font-mono text-on-surface-variant uppercase font-bold">Final Deal Amount (₹)</label>
                         <div className="w-full bg-[#0a0f22] border border-primary/30 rounded-xl px-4 py-2.5 text-xs text-emerald-400 font-mono font-black">
-                          ₹{(Number(totalProjectValue || 0) - Number(discount || 0)).toLocaleString()}
+                          ₹{Math.max(0, Number(totalProjectValue || 0) - Number(discount || 0)).toLocaleString()}
                         </div>
                       </div>
                     </div>
@@ -2978,7 +3079,7 @@ export default function EmployeePortal({ onNavigateHome, categories }: EmployeeP
                           placeholder="E.g. 30000"
                           className="w-full bg-[#050811] border border-primary/40 rounded-xl px-4 py-2.5 text-xs text-emerald-400 font-mono font-black focus:border-primary focus:outline-none"
                         />
-                        <div className="text-[10px] text-on-surface-variant font-mono">Min 40% = ₹{((Number(totalProjectValue || 0) - Number(discount || 0)) * 0.4).toLocaleString()}</div>
+                        <div className="text-[10px] text-on-surface-variant font-mono">Min 40% = ₹{Math.round(Math.max(0, Number(totalProjectValue || 0) - Number(discount || 0)) * 0.4).toLocaleString()}</div>
                       </div>
 
                       <div className="space-y-1">

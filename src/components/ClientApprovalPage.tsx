@@ -50,6 +50,7 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
   const [declineMode, setDeclineMode] = useState(false);
   const [declineReason, setDeclineReason] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [actionDone, setActionDone] = useState<'approved' | 'declined' | null>(null);
 
   useEffect(() => {
@@ -125,7 +126,7 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
         try {
           const qDoc = await getDoc(doc(db, 'quotations', foundDeal.quotationId));
           if (qDoc.exists()) {
-            foundQuote = qDoc.data() as Quotation;
+            foundQuote = { ...(qDoc.data() as Quotation), id: qDoc.id };
           }
         } catch {}
 
@@ -273,13 +274,59 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
     window.dispatchEvent(new Event('deal_updated'));
   };
 
+  const currency: 'USD' | 'INR' = quotation?.currency || 'INR';
+  const itemsSubtotal = quotation?.items?.reduce((sum, item) => sum + Math.max(0, Number(item.amount) || 0), 0) ?? 0;
+  const rawGross =
+    deal?.totalProjectValue != null
+      ? Number(deal.totalProjectValue)
+      : quotation?.subtotalAmount != null
+      ? Number(quotation.subtotalAmount)
+      : itemsSubtotal > 0
+      ? itemsSubtotal
+      : Number(quotation?.totalAmount || 0) + Number(quotation?.discount || 0);
+  const grossTotal = Math.max(0, rawGross);
+  const rawDiscount = Math.max(0, Number(deal?.discount ?? quotation?.discount ?? 0));
+  const effectiveDiscount = Math.min(rawDiscount, grossTotal);
+  const oneTimeTotal =
+    deal?.finalAmount != null && (effectiveDiscount > 0 || !quotation)
+      ? Math.max(0, Number(deal.finalAmount))
+      : Math.max(0, grossTotal - effectiveDiscount);
+  const yearlyHosting = quotation?.yearlyHostingFee ?? deal?.yearlyHostingFee ?? (currency === 'INR' ? 4999 : 240);
+
   const buildDownloadableQuotation = (): Quotation | null => {
-    if (quotation) return quotation;
+    if (!deal && !quotation) return null;
+
+    if (quotation) {
+      const qItems = quotation.items && quotation.items.length > 0
+        ? quotation.items
+        : [
+            {
+              description: `${deal?.projectType || quotation.projectName} Design, Development & Launch (One-Time Payment)`,
+              amount: grossTotal
+            }
+          ];
+      const qSubtotal = qItems.reduce((s, it) => s + Math.max(0, Number(it.amount) || 0), 0) || grossTotal;
+      const qDiscount = Math.min(Math.max(0, Number(deal?.discount ?? quotation.discount ?? 0)), qSubtotal);
+      const qNet = Math.max(0, qSubtotal - qDiscount);
+
+      return {
+        ...quotation,
+        subtotalAmount: qSubtotal,
+        discount: qDiscount,
+        totalAmount: qNet,
+        paymentMilestones: (quotation.paymentMilestones || []).map((m) => ({
+          ...m,
+          amount: Math.round((qNet * (Number(m.percentage) || 0)) / 100)
+        })),
+        yearlyHostingFee: yearlyHosting
+      };
+    }
+
     if (!deal) return null;
-    const totalAmt = Number(deal.finalAmount ?? deal.totalProjectValue ?? 0);
+    const totalAmt = oneTimeTotal;
     const advanceAmt = Number(deal.advanceReceived ?? Math.round(totalAmt * 0.4));
     const remainingAmt = Math.max(0, totalAmt - advanceAmt);
-    const hostingFee = Number(deal.yearlyHostingFee ?? 4999);
+    const advPct = totalAmt > 0 ? Math.min(100, Math.round((advanceAmt / totalAmt) * 100)) : 40;
     return {
       id: deal.quotationId || `QT-${deal.srNumber}`,
       clientName: deal.clientName,
@@ -292,19 +339,19 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
       items: [
         {
           description: `${deal.projectType} Design, Development & Launch (One-Time Payment)`,
-          amount: totalAmt
+          amount: grossTotal
         }
       ],
       paymentMilestones: [
         {
           label: 'Advance Commencement Retainer',
-          percentage: totalAmt > 0 ? Math.round((advanceAmt / totalAmt) * 100) : 40,
+          percentage: advPct,
           amount: advanceAmt,
           description: `Paid via ${deal.paymentMethod} (UTR: ${deal.transactionId})`
         },
         {
           label: 'Final Completion & Launch Balance',
-          percentage: totalAmt > 0 ? Math.max(0, 100 - Math.round((advanceAmt / totalAmt) * 100)) : 60,
+          percentage: Math.max(0, 100 - advPct),
           amount: remainingAmt,
           description: 'Due upon final project review prior to production handover.'
         }
@@ -313,8 +360,10 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
         'Website design and development is a one-time payment covered under this agreement.',
         'Annual hosting & continuation fees apply yearly after launch to keep the website live.'
       ],
+      subtotalAmount: grossTotal,
+      discount: effectiveDiscount,
       totalAmount: totalAmt,
-      yearlyHostingFee: hostingFee,
+      yearlyHostingFee: yearlyHosting,
       yearlyHostingLabel: 'Annual Cloud Hosting, SSL & Website Continuation Fee',
       yearlyHostingNotes:
         'Website development is a one-time charge. Yearly hosting fees apply annually to continue running the website on production servers.',
@@ -324,10 +373,6 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
       createdByEmployeeCode: deal.employeeCode
     };
   };
-
-  const currency: 'USD' | 'INR' = quotation?.currency || 'INR';
-  const oneTimeTotal = quotation?.totalAmount ?? deal?.finalAmount ?? deal?.totalProjectValue ?? 0;
-  const yearlyHosting = quotation?.yearlyHostingFee ?? deal?.yearlyHostingFee ?? (currency === 'INR' ? 4999 : 240);
 
   return (
     <div className="min-h-screen bg-[#05070f] text-on-surface font-sans selection:bg-primary/30 pb-16 overflow-x-hidden">
@@ -453,14 +498,25 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
 
                 <button
                   type="button"
-                  onClick={() => {
+                  disabled={isDownloadingPdf}
+                  onClick={async () => {
                     const qDoc = buildDownloadableQuotation();
-                    if (qDoc) generateQuotationPDF(qDoc);
+                    if (!qDoc) return;
+                    setIsDownloadingPdf(true);
+                    setErrorMsg('');
+                    try {
+                      await generateQuotationPDF(qDoc);
+                    } catch (err) {
+                      console.error('PDF generation failed:', err);
+                      setErrorMsg('Unable to generate Quotation PDF. Please try again.');
+                    } finally {
+                      setIsDownloadingPdf(false);
+                    }
                   }}
-                  className="min-h-[44px] w-full sm:w-auto px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 hover:bg-white/15 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                  className="min-h-[44px] w-full sm:w-auto px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 hover:bg-white/15 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                 >
                   <Download className="w-4 h-4 text-primary shrink-0" />
-                  <span>Download Quotation PDF</span>
+                  <span>{isDownloadingPdf ? 'Generating PDF...' : 'Download Quotation PDF'}</span>
                 </button>
               </div>
 
@@ -488,16 +544,22 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
 
                 <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2.5 min-w-0">
                   <div className="text-[10px] font-mono font-bold text-emerald-400 uppercase tracking-wider">Commercial &amp; Retainer Summary</div>
+                  {effectiveDiscount > 0 && (
+                    <>
+                      <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
+                        <span className="text-on-surface-variant">Gross Scope Subtotal</span>
+                        <span className="font-mono tabular-nums text-on-surface">{formatUiCurrency(grossTotal, currency)}</span>
+                      </div>
+                      <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
+                        <span className="text-on-surface-variant">Discount Allowed</span>
+                        <span className="font-mono tabular-nums font-semibold text-emerald-400">-{formatUiCurrency(effectiveDiscount, currency)}</span>
+                      </div>
+                    </>
+                  )}
                   <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
                     <span className="text-on-surface-variant">One-Time Development Total</span>
                     <span className="font-mono tabular-nums font-bold text-white">{formatUiCurrency(oneTimeTotal, currency)}</span>
                   </div>
-                  {Number(deal.discount || 0) > 0 && (
-                    <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
-                      <span className="text-on-surface-variant">Discount Applied</span>
-                      <span className="font-mono tabular-nums text-amber-400">-{formatUiCurrency(deal.discount, currency)}</span>
-                    </div>
-                  )}
                   <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
                     <span className="text-on-surface-variant">Advance Retainer Logged</span>
                     <span className="font-mono tabular-nums font-bold text-emerald-400">{formatUiCurrency(deal.advanceReceived, currency)}</span>
@@ -526,11 +588,29 @@ export default function ClientApprovalPage({ dealId, token, onReturnHome }: Clie
                           </span>
                         </div>
                       ))}
+                      {effectiveDiscount > 0 && (
+                        <>
+                          <div className="p-3.5 flex justify-between items-center gap-3 bg-white/[0.015]">
+                            <span className="text-on-surface-variant font-semibold">Subtotal (One-Time Scope)</span>
+                            <span className="font-mono tabular-nums font-bold text-white shrink-0">
+                              {formatUiCurrency(itemsSubtotal > 0 ? itemsSubtotal : grossTotal, currency)}
+                            </span>
+                          </div>
+                          <div className="p-3.5 flex justify-between items-center gap-3 bg-emerald-500/10">
+                            <span className="text-emerald-300 font-bold">Discount Allowed</span>
+                            <span className="font-mono tabular-nums font-bold text-emerald-400 shrink-0">
+                              -{formatUiCurrency(effectiveDiscount, currency)}
+                            </span>
+                          </div>
+                        </>
+                      )}
                     </div>
                     <div className="p-3.5 bg-white/[0.03] border-t border-white/10 flex flex-wrap justify-between items-center gap-2">
                       <div>
                         <span className="font-mono font-bold text-primary text-xs">TOTAL ONE-TIME DEVELOPMENT COST</span>
-                        <div className="text-[10px] text-on-surface-variant">One-time payment for design, development &amp; launch</div>
+                        <div className="text-[10px] text-on-surface-variant">
+                          {effectiveDiscount > 0 ? 'Net one-time payment after discount' : 'One-time payment for design, development & launch'}
+                        </div>
                       </div>
                       <span className="font-mono tabular-nums font-black text-base text-primary">
                         {formatUiCurrency(oneTimeTotal, currency)}

@@ -84,6 +84,8 @@ export interface Quotation {
   items: QuotationItem[];
   paymentMilestones: PaymentMilestone[];
   terms: string[];
+  subtotalAmount?: number;
+  discount?: number;
   totalAmount: number;
   yearlyHostingFee?: number;
   yearlyHostingLabel?: string;
